@@ -353,7 +353,7 @@ type PanelId = (typeof PANELS)[number];
 /** A slider for a plain quantity, such as seconds. */
 const Amount = (a: { label: string; hint: string; value: number; min: number; max: number; show: string; onStart: () => void; onChange: (x: number) => void }) => <Slider {...a} step={1 / 30} />;
 
-const KEYS = [["Space", "Play or pause"], ["← →", "One frame, or one second with Shift"], ["S", "Split at the playhead"], ["T", "Add text"], ["C", "Compare with the original"], ["Delete", "Remove what is selected"], ["⌘D", "Duplicate"], ["⌘C ⌘V", "Copy and paste at the playhead"], ["⌘Z ⇧⌘Z", "Undo and redo"], ["+ − 0", "Zoom the view in, out, fit"], ["Pinch ⌘Scroll", "Zoom the picture or the timeline"], ["⌘B", "Hide or show the footage"], ["M", "Mute the preview"], ["Esc", "Select nothing on top"]] as const;
+const KEYS = [["Space", "Play or pause"], ["← →", "One frame, or one second with Shift"], ["S", "Split at the playhead"], ["T", "Add text"], ["C", "Compare with the original"], ["Delete", "Remove what is selected"], ["⌘D", "Duplicate"], ["⌘C ⌘V", "Copy and paste at the playhead"], ["⌘Z ⇧⌘Z", "Undo and redo"], ["+ − 0", "Zoom the view in, out, fit"], ["Pinch ⌘Scroll", "Zoom the picture or the timeline"], ["⌘B", "Hide or show the footage"], ["⌃`", "Hide or show the timeline"], ["M", "Mute the preview"], ["Esc", "Select nothing on top"]] as const;
 
 /** Zoom and position of a picture inside its box, with a word about sharpness. */
 function Zoomed({ s, clip, box, fit, still, onGrab, onChange }: { s: Pick<Shot, "zoom" | "focusX" | "focusY">; clip: Clip; box: [number, number]; fit: "fill" | "blur"; still?: boolean; onGrab: () => void; onChange: (x: Partial<Pick<Shot, "zoom" | "focusX" | "focusY">>) => void }) {

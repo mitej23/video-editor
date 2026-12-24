@@ -1,4 +1,4 @@
-import { ArrowsHorizontal, CornersOut, MusicNote, Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { ArrowsHorizontal, CaretDown, CaretUp, CornersOut, MusicNote, Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent, type ReactNode } from "react";
 import type { View } from "../../server/projects.ts";
 import { TRACKS } from "../core/catalogue.ts";
@@ -18,7 +18,7 @@ const FOOTAGE = "application/x-trip-clip";
 export const carry = (e: DragEvent, id: string) => { e.dataTransfer.setData(FOOTAGE, id); e.dataTransfer.effectAllowed = "copy"; };
 /** Settles on a nearby cut, edge or the playhead. */
 export const settle = (t: number, spots: number[], pps: number) => { const near = spots.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a), Infinity); return Math.abs(near - t) * pps < 8 ? near : t; };
-const remembered = (key: string, rest: number) => { const n = Number(localStorage.getItem(key)); return n > 0 ? n : rest; };
+const LOW = 110, highest = () => Math.round(innerHeight * 0.65); // the panel closes when pulled well below its lowest height
 
 /** Stills and loudness along one piece of a clip. */
 const Film = memo(function Film({ slug, clip, start, seconds, speed, wide, tall, ready, sound, run, each }: { run?: Shot["run"]; each?: number; slug: string; clip: Clip | undefined; start: number; seconds: number; speed: number; wide: number; tall: number; ready: boolean; sound: number }) {
@@ -37,13 +37,20 @@ export function Track({ zoom0, onZoom, v, p, clips, places, head, picked, over, 
   lane: (pps: number, total: number, spots: number[]) => ReactNode; noises: ((pps: number, total: number, spots: number[]) => ReactNode) | null; onPick: (i: number) => void; onMove: (from: number, to: number) => void; onTrim: (key: number, patch: Partial<Shot>) => void; onGrab: () => void; onToggle: () => void; onFull: () => void; onMute: () => void;
   onLayer: (l: LayerRow) => void; onLayerChange: (key: number, patch: Partial<Layer>) => void; onDropClip: (id: string, to: { index: number } | { at: number; track: number }) => void; onMusic: () => void }) {
   const box = useRef<HTMLDivElement>(null), main = useRef<HTMLDivElement>(null), [width, setWidth] = useState(800), [zoom, setZoom] = useState(zoom0), [drag, setDrag] = useState<Drag | null>(null), [lift, setLift] = useState<Lift | null>(null);
-  const [tall, setTall] = useState(() => remembered("trip.timeline", 74)), [ghost, setGhost] = useState<{ index: number } | { at: number; track: number } | null>(null), [loop, setLoop] = useState(head.loop);
-  const total = lengthOf(v.shots), playing = usePlaying(head), top = Math.max(-1, ...v.layers.map((l) => l.track)), small = Math.max(22, Math.round(tall * (top < 2 ? 0.68 : top < 4 ? 0.48 : 0.34))); // many rows are drawn slimmer, so the main row stays in view
+  const [high, setHigh] = useState(() => Number(localStorage.getItem("trip.timeline.height")) || 0), [shown, setShown] = useState(() => localStorage.getItem("trip.timeline.shown") !== "off"), [rest, setRest] = useState(70), [ghost, setGhost] = useState<{ index: number } | { at: number; track: number } | null>(null), [loop, setLoop] = useState(head.loop);
+  const total = lengthOf(v.shots), playing = usePlaying(head), top = Math.max(-1, ...v.layers.map((l) => l.track)), slim = top < 2 ? 0.68 : top < 4 ? 0.48 : 0.34, count = Math.max(1, top + 1);
+  // Many rows are drawn slimmer, so the main row stays in view. A panel with a chosen height shares it between the rows, and scrolls once they are at their smallest.
+  const tall = high ? Math.max(44, Math.min(150, Math.floor((high - 10 - rest - count * 4) / (1 + count * slim)))) : 74, small = Math.max(22, Math.floor(tall * slim));
   const fit = useRef(1); if (!drag) fit.current = Math.max(1, width - X0 - 20) / total; // the scale holds still while an edge is dragged
   const max = Math.max(2, 260 / fit.current), scale = Math.min(zoom, max), pps = fit.current * scale;
   useEffect(() => { const o = new ResizeObserver(([e]) => setWidth(e.contentRect.width)); o.observe(box.current!); return () => o.disconnect(); }, []);
   useEffect(() => { onZoom(zoom); }, [zoom]);
-  useEffect(() => { localStorage.setItem("trip.timeline", String(tall)); }, [tall]);
+  useEffect(() => { localStorage.setItem("trip.timeline.height", String(high)); localStorage.setItem("trip.timeline.shown", shown ? "on" : "off"); }, [high, shown]);
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === "Backquote" || e.key === "`" || e.key === "~")) { e.preventDefault(); setShown((x) => !x); } }; addEventListener("keydown", key); return () => removeEventListener("keydown", key); }, []);
+  // Dragging the top edge works like a terminal panel: any height, closed when pulled to the bottom, and open again when pulled up.
+  const edgeDrag = useRef<{ y: number; from: number; high: number } | null>(null);
+  const size = (h: number, keep = high) => { if (h < LOW - 40) { setShown(false); setHigh(keep); } else { setShown(true); setHigh(Math.max(LOW, Math.min(highest(), Math.round(h)))); } };
+  const tallNow = () => (shown ? box.current!.offsetHeight : 0);
 
   // Zooming keeps one moment still: the one under the pointer, or the playhead.
   const hold = useRef<{ t: number; px: number } | null>(null);
@@ -110,16 +117,21 @@ export function Track({ zoom0, onZoom, v, p, clips, places, head, picked, over, 
   const gap = [0.5, 1, 2, 5, 10, 15, 30, 60].find((s) => s * pps >= 60) ?? 60;
   const rows = Math.min(TRACKS, Math.max(1, top + 1 + (lift?.kind === "move" && lift.moved || (ghost && "at" in ghost) ? 1 : 0)));
 
-  return <footer className="cutting" style={{ "--tall": `${tall}px`, "--small": `${small}px` } as CSSProperties}>
-    <div className="sizer" role="separator" aria-orientation="horizontal" aria-label="Timeline height" aria-valuenow={tall} aria-valuemin={44} aria-valuemax={150} tabIndex={0} title="Drag to make the timeline taller"
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => { if (e.buttons) setTall((h) => Math.max(44, Math.min(150, h - e.movementY))); }} onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); setTall((h) => Math.max(44, Math.min(150, h + (e.key === "ArrowUp" ? 8 : -8)))); } }} />
+  // The height of everything but the main row and the layers: the ruler, texts, sounds and music.
+  useLayoutEffect(() => { const r = (box.current!.firstElementChild as HTMLElement).offsetHeight - tall - rows * (small + 4); if (Math.abs(r - rest) > 1) setRest(r); });
+
+  return <footer className="cutting" data-shown={shown} style={{ "--tall": `${tall}px`, "--small": `${small}px` } as CSSProperties}>
+    <div className="sizer" role="separator" aria-orientation="horizontal" aria-label="Timeline height" aria-valuenow={shown ? high || 300 : 0} aria-valuemin={0} aria-valuemax={highest()} tabIndex={0} title="Drag to resize. Drag to the bottom or double-click to close."
+      onPointerDown={(e) => { if (!e.isPrimary || e.button) return; e.currentTarget.setPointerCapture(e.pointerId); edgeDrag.current = { y: e.clientY, from: tallNow(), high }; }} onPointerMove={(e) => { const d = edgeDrag.current; if (d && Math.abs(e.clientY - d.y) > 2) size(d.from + d.y - e.clientY, d.high); }} onPointerUp={() => { edgeDrag.current = null; }} onPointerCancel={() => { edgeDrag.current = null; }} onDoubleClick={() => setShown(!shown)}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setShown(!shown); } if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); if (!shown) { if (e.key === "ArrowUp") setShown(true); } else if (e.key === "ArrowDown" && tallNow() <= LOW) setShown(false); else size(Math.max(LOW, tallNow() + (e.key === "ArrowUp" ? 24 : -24))); } }} />
     <div className="transport"><div><Now head={head} total={total} />{tools}</div>
       <div><Act label="Go to start" onClick={() => head.set(0)}><SkipBack /></Act><Act label={playing ? "Pause" : "Play"} keys="Space" onClick={onToggle}>{playing ? <Pause weight="fill" /> : <Play weight="fill" />}</Act><Act label="Go to end" onClick={() => head.set(total - 1 / 30, false)}><SkipForward /></Act></div>
       <div><Flip label="Loop" tip="Play again from the start at the end" on={loop} onChange={(on) => { head.loop = on; setLoop(on); }}><Repeat /></Flip><Flip label="Mute the preview" tip="Mute the preview. The finished film keeps its sound." keys="M" on={muted} onChange={onMute}>{muted ? <SpeakerSlash /> : <SpeakerHigh />}</Flip><Act label="Full screen" onClick={onFull}><CornersOut /></Act>
-        <Tip text="Zoom the timeline. You can also pinch, or hold ⌘ and scroll."><div className="zoom"><Slider aria-label="Timeline zoom" min={0} max={1} step={0.01} value={Math.log(scale) / Math.log(max)} onValueChange={(x) => zoomTo(max ** x)} /></div></Tip>
-        <Act label="Show the whole film" disabled={scale === 1} onClick={() => zoomTo(1)}><ArrowsHorizontal /></Act></div></div>
+        {shown && <><Tip text="Zoom the timeline. You can also pinch, or hold ⌘ and scroll."><div className="zoom"><Slider aria-label="Timeline zoom" min={0} max={1} step={0.01} value={Math.log(scale) / Math.log(max)} onValueChange={(x) => zoomTo(max ** x)} /></div></Tip>
+        <Act label="Show the whole film" disabled={scale === 1} onClick={() => zoomTo(1)}><ArrowsHorizontal /></Act></>}
+        <Act label={shown ? "Hide the timeline" : "Show the timeline"} keys="⌃`" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? <CaretDown /> : <CaretUp />}</Act></div></div>
     <ContextMenu><ContextMenuTrigger asChild onContextMenu={(e) => { const at = (e.target as HTMLElement).closest<HTMLElement>(".shotbox"); if (!at) return e.preventDefault(); const l = v.layers.find((x) => `${x.key}` === at.dataset.key); if (l) onLayer(l); else onPick(v.shots.findIndex((x) => `${x.key}` === at.dataset.key)); }}>
-    <div className="track" ref={box} onPointerDown={(e) => { if (!e.isPrimary || e.button) return; e.currentTarget.setPointerCapture(e.pointerId); head.set(timeAt(e.clientX), false); }} onPointerMove={(e) => { if (!drag && !lift && e.isPrimary && e.buttons && e.currentTarget.hasPointerCapture(e.pointerId)) head.set(timeAt(e.clientX), false); }}
+    <div className="track" ref={box} inert={!shown} style={high ? { height: high, maxHeight: "65vh" } : undefined} onPointerDown={(e) => { if (!e.isPrimary || e.button) return; e.currentTarget.setPointerCapture(e.pointerId); head.set(timeAt(e.clientX), false); }} onPointerMove={(e) => { if (!drag && !lift && e.isPrimary && e.buttons && e.currentTarget.hasPointerCapture(e.pointerId)) head.set(timeAt(e.clientX), false); }}
       onDragOver={(e) => { if (!e.dataTransfer.types.includes(FOOTAGE)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; const a = aim(e); if (JSON.stringify(a) !== JSON.stringify(ghost)) setGhost(a); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setGhost(null); }}
       onDrop={(e) => { const id = e.dataTransfer.getData(FOOTAGE); if (!id) return; e.preventDefault(); e.stopPropagation(); const to = aim(e); setGhost(null); onDropClip(id, to); }}>
       <div style={{ width: X0 + total * pps + 20 }}>
