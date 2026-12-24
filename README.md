@@ -68,8 +68,12 @@ Still frames of footage and references, what you type, dates, coordinates to abo
 
 ## The website
 
-`site/` holds the public pages: home, guide, examples and what's new. `npm run site` builds them into `site/dist` and shows them at http://localhost:4900. They are plain files with relative links, so they can be hosted anywhere. Words are in `site/pages.ts` and `site/content.ts`. The pictures and videos in `site/media` are the only media kept in this repository; they were made in the app from scenery clips. Add a note in `site/content.ts` when something new ships.
+`site/` holds the public pages: home, guide, examples and what's new. `npm run site` builds them into `site/dist` and shows them at http://localhost:4900. They are plain files with relative links, so they can be hosted anywhere. Pushing a change in `site/` to `main` publishes it to https://mitej23.github.io/video-editor/ (`.github/workflows/site.yml`). Words are in `site/pages.ts` and `site/content.ts`. The pictures and videos in `site/media` are the only media kept in this repository; they were made in the app from scenery clips. Add a note in `site/content.ts` when something new ships.
 
 ## The interface
 
 Controls are [shadcn/ui](https://ui.shadcn.com) components in `src/components/ui`, owned by this project and free to edit; add more with `npx shadcn add <name>`. `src/app/kit.tsx` composes them into the app's own controls, so screens use those rather than plain buttons and inputs. Colours are set once in `src/app/theme.css`. `src/app/style.css` holds layout and the parts with no ready-made equivalent: the timeline, the picture and the colour wheels.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The pictures and videos in `site/media` are personal travel footage and are not covered by it.

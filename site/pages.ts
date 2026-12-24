@@ -1,7 +1,7 @@
 import { EXAMPLES, KEYS, NEWS, SHOTS } from "./content.ts";
 
 type Page = { file: string; title: string; about: string; body: string };
-const REPO = "https://github.com/mitej23/video-editor", esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const HOME = "https://mitej23.github.io/video-editor/", REPO = "https://github.com/mitej23/video-editor", esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const NAV = [["guide", "Guide"], ["examples", "Examples"], ["whats-new", "What’s new"]] as const;
 const INSTALL = `git clone ${REPO}.git\ncd video-editor\nnpm install\nnpm start`;
 const code = (text: string) => `<div class="code"><pre><code>${esc(text)}</code></pre><button type="button" data-copy="${esc(text)}">Copy</button></div>`;
@@ -11,13 +11,13 @@ const film = (e: (typeof EXAMPLES)[number]) => `<video src="media/${e.media}.mp4
 export const shell = (p: Page) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${p.title}</title><meta name="description" content="${esc(p.about)}">
-<meta property="og:title" content="${p.title}"><meta property="og:description" content="${esc(p.about)}"><meta property="og:type" content="website"><meta name="theme-color" content="#121212">
+<meta property="og:title" content="${p.title}"><meta property="og:description" content="${esc(p.about)}"><meta property="og:type" content="website"><meta property="og:url" content="${HOME}${p.file === "index" ? "" : `${p.file}.html`}"><meta property="og:image" content="${HOME}media/hero.webp"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#121212">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f0f0f0"/><path d="M7 10h18v4H7zM7 18h11v4H7z" fill="#121212"/></svg>')}">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="style.css"><script src="site.js" defer></script></head>
 <body data-page="${p.file}"><a class="skip" href="#main">Skip to content</a>
 <header class="top"><a class="brand" href="./">Trip Studio</a><nav aria-label="Main">${NAV.map(([f, n]) => `<a href="${f}.html"${p.file === f ? ' aria-current="page"' : ""}>${n}</a>`).join("")}</nav><a class="button small" href="guide.html">Get started</a></header>
 <main id="main">${p.body}</main>
-<footer><p>Trip Studio runs on your Mac.</p><nav aria-label="Footer">${NAV.map(([f, n]) => `<a href="${f}.html">${n}</a>`).join("")}<a href="${REPO}">GitHub</a></nav></footer></body></html>`;
+<footer><p>Trip Studio runs on your Mac.</p><nav aria-label="Footer">${NAV.map(([f, n]) => `<a href="${f}.html">${n}</a>`).join("")}<a href="${REPO}">GitHub</a><a href="${REPO}/blob/main/LICENSE">Licence</a></nav></footer></body></html>`;
 
 const [wide, tall] = EXAMPLES;
 const home = `
