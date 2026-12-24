@@ -9,24 +9,26 @@ Needs macOS, ffmpeg and Claude Code (signed in). Projects live in `~/Movies/Trip
 
 ## Two features, one project
 
-Each project folder keeps the two sides apart: `Footage` is what you shot, `Finished` is what the app made (`Films`, `Graded clips`). The Finished tab shows only the second.
+Each project folder keeps the two sides apart: `Footage` is what you shot, `Finished` is what the app made (`Films`, `Graded clips`). In the app, everything made sits with the video or photo it belongs to.
 
 Nothing is overwritten. Saving a clip again or remaking a film adds a version; replaced films move to `Finished/Films/Earlier`. Versions of one video share a card, where they can be switched or played side by side.
 
-- **Videos**: Claude plans and makes finished films from everything in the project.
-- **Colour**: grade a clip by hand or match a picture you like. Save a single clip (into `Finished/Graded clips`) or a `.cube` file.
+- **Videos**: as many as you like per trip. Describe one to Claude, follow a reference, or start by hand; each opens in the video editor. A video can be a single clip; it opens in the same editor, and is saved at the size it was filmed until something is added to it. Each card leads to its versions, to watch and compare. Adding a video never changes the others; one you remove moves to Removed, where it can be brought back if it was ever made.
+- **Photos**: edit one in the photo editor, or colour many together and save full-size copies. Originals are never changed.
 
-Films use a clip's own colours first, then the look for the whole trip, then the look Claude planned. A finished video whose clips were recoloured since offers a remake. Pictures added as colour references live in `References` and never appear in films.
+Colour is part of both editors rather than a section of its own. Each editor has an Ask box for Claude with references beside it. The app also remembers where you were: sections, the playhead, the selection and what you were typing.
+
+Colours belong to the video or photo they were set in: recolouring a clip in one video never changes another, and each version remembers its own. A shot uses its own colours first, then the look for the whole trip, then the look of the whole video. Pictures added as colour references live in `References` and never appear in films.
 
 ## The editor
 
-"Open in editor" on any film, or in Finished, opens it as a timeline. Drag shots to reorder them, pull their edges to trim, press S to split and T to add words. Click a clip in Footage to add it, or drag it to the timeline. Above the main row, clips stack in up to four layer rows, for small pictures, split screens and cutaways. Drag the picture to reframe it and pull a corner to zoom or resize. Pinch, or hold ⌘ and scroll, to zoom the view or the timeline. Right-click a shot or layer for its actions. Close the footage with the × on its panel or ⌘B, and bring it back with the Footage button at the top; the Shortcuts button lists the rest. Changes save as you go and play straight away from light copies; "Make new version" renders the film from the originals.
+Clicking a video opens it as a timeline. Drag shots to reorder them, pull their edges to trim, press S to split and T to add words. Click a clip in Footage to add it, or drag it to the timeline. Above the main row, clips stack in up to four layer rows, for small pictures, split screens and cutaways. Drag the picture to reframe it and pull a corner to zoom or resize. Pinch, or hold ⌘ and scroll, to zoom the view or the timeline. Right-click a shot or layer for its actions. Close the footage with the × on its panel or ⌘B, and bring it back with the Footage button at the top; the Shortcuts button lists the rest. Changes save as you go and play straight away from light copies; "Make new version" renders the film from the originals.
 
 Text, transitions, effects and named looks are listed once in `src/core/catalogue.ts`, organised after Remotion's public elements, effects and LUTs. The menus, the checks on Claude's plans and Claude's instructions all read that list, so an entry added there reaches all three. `src/core/overlay.ts` draws them for both the preview and the finished film. Remotion itself is not used. Subtitles from speech, maps, charts and 3D are not included.
 
 ## References
 
-Each version of a film can keep the reels, videos or pictures it was modelled on: the Reference tab in the editor for the next version, or under any film in Finished. Paste a link or add files. Making a version keeps its references with it, the next version starts with the same ones, and reopening an old version brings its own back. They are stored in `References`, can be used for colour matching, and never appear in films. Links are fetched by `server/link.ts` with yt-dlp (through `uvx`), without an account, so private posts do not work. "Redo it like this" has Claude study them (`server/refs.ts` makes contact sheets and measures picture changes and sound starts) and rebuild the edit; it stops before rendering, and the edit it replaced is kept in `prior` so the two can be switched.
+Each version of a film can keep the reels, videos or pictures it was modelled on: the Ask tab in the editor for the next version, or under any finished version. Paste a link or add files. Making a version keeps its references with it, the next version starts with the same ones, and reopening an old version brings its own back. They are stored in `References`, can be used for colour matching, and never appear in films. Links are fetched by `server/link.ts` with yt-dlp (through `uvx`), without an account, so private posts do not work. "Redo it like this" has Claude study them (`server/refs.ts` makes contact sheets and measures picture changes and sound starts) and rebuild the edit; it stops before rendering, and the edit it replaced is kept in `prior` so the two can be switched.
 
 ## Fast reels
 

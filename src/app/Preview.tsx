@@ -2,8 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import type { View } from "../../server/projects.ts";
 import { cards, titleSize, typeOf } from "../core/compose.ts";
 import { OVERLAY_CSS, arriving, pose } from "../core/overlay.ts";
-import { framing, layout, lengthOf, lookToGrade, pictureSize } from "../core/plan.ts";
-import { SIZES, type Clip, type Layer, type Shot, type Video } from "../core/types.ts";
+import { bare, framing, layout, lengthOf, lookToGrade, pictureSize } from "../core/plan.ts";
+import { type ClipGrade, SIZES, type Clip, type Layer, type Shot, type Video } from "../core/types.ts";
 import { useGradeCanvas } from "./GradeCanvas.tsx";
 import { needs, urlOf } from "./sources.ts";
 import type { Effects } from "./SoundTools.tsx";
@@ -30,8 +30,8 @@ function Flashes({ p, need, ready, slot, first }: { p: View; need: string; ready
     {!ready && <span className="preparing">Preparing the flashes</span>}</>;
 }
 /** One graded clip inside a box. Shows a still until its light copy is ready. */
-const Picture = memo(function Picture({ p, look, shot, clip, ready, slot, ratio }: { p: View; look: Video["look"]; shot: Framed; clip: Clip; ready: boolean; slot: Slot; ratio: number }) {
-  const key = JSON.stringify(p.grades[clip.id]?.grade ?? p.tripLook ?? lookToGrade(look));
+const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, ratio }: { p: View; own?: ClipGrade; look: Video["look"]; shot: Framed; clip: Clip; ready: boolean; slot: Slot; ratio: number }) {
+  const key = JSON.stringify(own?.grade ?? p.tripLook ?? lookToGrade(look));
   const { canvas, draw } = useGradeCanvas(useMemo(() => JSON.parse(key), [key]), 0, shot.person);
   useEffect(() => { slot.ok = ready; }, [slot, ready]);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -60,7 +60,7 @@ function LayerBox({ p, v, l, clip, ready, slots }: { p: View; v: Video; l: Layer
   const slot = useRef<Slot>({ box: null, video: null, ok: false }).current, [w, h] = pictureSize(v), need = needs(p, v, l);
   useEffect(() => { slots.set(l.key, slot); return () => { slots.delete(l.key); }; }, [l.key, slots, slot]);
   return <div className="lay" style={{ ...place(l), zIndex: 10 + l.track, opacity: l.opacity }}><div className="layer" ref={(e) => { slot.box = e; }} style={{ visibility: "hidden", borderRadius: `calc(var(--px) * ${(l.round * Math.min(l.w * w, l.h * h)) / 2})` }}>
-    {l.run ? <Flashes p={p} need={need} ready={ready.has(need)} slot={slot} first={l.clip} /> : <Picture key={l.person ? "person" : "clip"} p={p} look={v.look} shot={l} clip={clip} ready={ready.has(need)} slot={slot} ratio={(l.w * w) / (l.h * h)} />}</div></div>;
+    {l.run ? <Flashes p={p} need={need} ready={ready.has(need)} slot={slot} first={l.clip} /> : <Picture key={l.person ? "person" : "clip"} p={p} own={v.grades?.[clip.id]} look={v.look} shot={l} clip={clip} ready={ready.has(need)} slot={slot} ratio={(l.w * w) / (l.h * h)} />}</div></div>;
 }
 
 export type Hands = {
@@ -145,7 +145,7 @@ export function Preview({ p, v, head, ready, hands, muted, effects }: { p: View;
   return <div className="view" style={{ "--ratio": w / h } as CSSProperties}><div className="stage film" style={{ "--px": `calc(100cqw / ${w})` } as CSSProperties}>
     <div className="pic" style={{ top: `${(50 * (h - ph)) / h}%`, height: `${(100 * ph) / h}%` }}>
     {([0, 1] as const).map((k) => { const s = v.shots[held[k]], c = s && clips.get(s.clip); return c && <div key={k} className="layer" ref={(e) => { slots[k].box = e; }}>
-      {s.run ? <Flashes key={`run${held[k]}`} p={p} need={needs(p, v, s)} ready={ready.has(needs(p, v, s))} slot={slots[k]} first={c.id} /> : <Picture p={p} look={v.look} shot={s} clip={c} ready={ready.has(c.id)} slot={slots[k]} ratio={pw / ph} />}
+      {s.run ? <Flashes key={`run${held[k]}`} p={p} need={needs(p, v, s)} ready={ready.has(needs(p, v, s))} slot={slots[k]} first={c.id} /> : <Picture p={p} own={v.grades?.[c.id]} look={v.look} shot={s} clip={c} ready={ready.has(c.id)} slot={slots[k]} ratio={pw / ph} />}
       {s.effect !== "none" && <div className={`fx fx-${s.effect}`} style={{ "--n": Math.round(s.seconds * 30) } as CSSProperties} />}</div>; })}
     {layers.map((l) => { const c = clips.get(l.clip); return c && soon.has(l.key) && <LayerBox key={l.key} p={p} v={v} l={l} clip={c} ready={ready} slots={over} />; })}
     <Grips v={v} head={head} clips={clips} hands={hands} /></div>
@@ -205,6 +205,6 @@ function Texts({ v, head }: { v: Video; head: Playhead }) {
       return <div key={c.id} className={`words ${c.kind}${wide && c.kind === "title" ? " low" : ""}`} data-tall={v.aspect === "9:16"} style={{ opacity: c.kind === "caption" ? 1 : Math.max(o, 0.01) }}><div style={{ opacity: o }}>
         {c.kind === "title" ? <><b style={heading(titleSize(v))}>{v.title}</b>{v.subtitle && <span>{v.subtitle}</span>}</> : c.kind === "ending" ? <b style={heading(84)}>{v.ending}</b> : <em>{v.shots[c.shot!].caption}</em>}</div></div>;
     })}
-    <div className="fade" style={{ opacity: Math.max(0, 1 - (total - t) / 0.6) }} />
+    <div className="fade" style={{ opacity: bare(v) ? 0 : Math.max(0, 1 - (total - t) / 0.6) }} />
   </>;
 }

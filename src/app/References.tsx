@@ -7,10 +7,12 @@ import type { Clip } from "../core/types.ts";
 import { nameOf, request } from "./api.ts";
 import { Act, Files, Menu } from "./kit.tsx";
 
+/** What the references belong to: a film's next version, a finished one, a picture, or something not started yet. */
+export type To = { film: string } | { made: string } | { photo: string } | { other: "new" | "photos" };
 type Send = (url: string, body?: unknown) => Promise<boolean>;
 
-/** The reels, videos and pictures one version is modelled on. `to` says which: a film's next version, or a finished one. */
-export function References({ p, ids, to, version, send }: { p: View; ids: string[]; to: { film: string } | { made: string }; version: string; send: Send }) {
+/** The reels, videos and pictures something is modelled on. */
+export function References({ p, ids, to, version, send }: { p: View; ids: string[]; to: To; version: string; send: Send }) {
   const [link, setLink] = useState(""), [busy, setBusy] = useState(""), [error, setError] = useState("");
   const mine = ids.flatMap((id) => p.looks.find((c) => c.id === id) ?? []), others = p.looks.filter((c) => !ids.includes(c.id));
   const attempt = async (what: string, work: () => Promise<void>) => { setError(""); setBusy(what); try { await work(); } catch (e) { setError((e as Error).message); } finally { setBusy(""); } };
@@ -24,7 +26,7 @@ export function References({ p, ids, to, version, send }: { p: View; ids: string
     }
   });
   return <div className="refs">
-    <p className="dim small">{mine.length ? `What ${version} is modelled on.` : `Keep a reel, video or picture with ${version}, so you can see what it was modelled on.`} References never appear in your films.</p>
+    <p className="dim small">{mine.length ? `What ${version} is modelled on.` : `Add a reel, video or picture you like, to model ${version} on.`} References are only looked at, never used in your work.</p>
     <form onSubmit={byLink}><Input aria-label="Link to a reel or video" value={link} onChange={(e) => setLink(e.target.value)} placeholder="Paste a reel or video link" autoComplete="off" disabled={!!busy} /><Act type="submit" label="Add this link" variant="secondary" disabled={!!busy || !link.trim()}><LinkSimple /></Act></form>
     <div className="flex flex-wrap gap-2"><Files multiple accept="video/*,image/*,.heic,.mkv" disabled={!!busy} onFiles={byFile}><Plus aria-hidden />Add files</Files>
       {others.length > 0 && <Menu value="" label="Use one already in this project" disabled={!!busy} options={[["", "Use an earlier one"], ...others.map((c) => [c.id, nameOf(c.file)] as const)]} onChange={(id) => { if (id) attempt("Adding…", () => post("refs", { add: id })); }} />}</div>

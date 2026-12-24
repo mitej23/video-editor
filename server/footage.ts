@@ -157,6 +157,18 @@ export const strip = async (folder: string, work: string, c: Clip) => {
     `${ids.map((i) => `[${i}:v]scale=200:112:force_original_aspect_ratio=increase,crop=200:112,setsar=1[f${i}]`).join(";")};${ids.map((i) => `[f${i}]`).join("")}hstack=16`, "-frames:v", "1", tmp]));
 };
 
+/** A small picture of a clip in its own colours, for grids. */
+export const colouredThumb = (folder: string, work: string, c: Clip, cube: string) => {
+  const key = createHash("sha1").update(cube).digest("hex").slice(0, 10), dir = path.join(work, "looks"), lut = path.join(dir, `${c.id}.${key}.cube`);
+  return once(path.join(dir, `${c.id}.${key}.jpg`), async (tmp) => {
+    const old = (await readdir(dir)).filter((f) => f.startsWith(`${c.id}.`) && f.endsWith(".jpg"));
+    await writeFile(lut, cube);
+    try { const src = await proxy(folder, work, c);
+      await run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...(c.kind === "photo" ? [] : ["-ss", (c.seconds / 3).toFixed(2)]), "-i", src, "-frames:v", "1", "-vf", `scale=720:720:force_original_aspect_ratio=decrease,format=gbrp,lut3d=${path.basename(lut)},format=yuvj420p`, "-q:v", "3", tmp], { cwd: dir });
+    } finally { await rm(lut, { force: true }); }
+    await Promise.all(old.map((f) => rm(path.join(dir, f), { force: true })));
+  });
+};
 const runs = { flight: Promise.resolve() as Promise<unknown> };
 /** A light, already coloured copy of a flash sequence for the editor, which could not switch clips this fast by itself. */
 export function flashRun(folder: string, work: string, o: { list: { clip: Clip; start: number; focusX: number; focusY: number; frames: number }[]; zoom: number; box: [number, number]; cube: (id: string) => string }) {

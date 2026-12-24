@@ -2,9 +2,9 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promis
 import path from "node:path";
 import { SPARE, compose, type Tails } from "../src/core/compose.ts";
 import { toCube, type Grade } from "../src/core/grade.ts";
-import { FPS, clipsOf, flashes, lengthOf, lookToGrade, pictureSize } from "../src/core/plan.ts";
+import { FPS, bare, clipsOf, flashes, lengthOf, lookToGrade, pictureSize } from "../src/core/plan.ts";
 import { play, wav } from "../src/core/sounds.ts";
-import type { Clip, Layer, Shot, Video } from "../src/core/types.ts";
+import { SIZES, type Clip, type Layer, type Shot, type Video } from "../src/core/types.ts";
 import { BT709, decode, exists, stillPath } from "./footage.ts";
 import { matte } from "./person.ts";
 import { ffmpeg, measure, pool, run } from "./run.ts";
@@ -100,20 +100,29 @@ async function level(from: string, to: string, signal: AbortSignal) {
   return to;
 }
 
-/** Grades one clip at full size, straight from the original. */
-export async function saveClip(c: Clip, grade: Grade, n: number, folder: string, work: string, signal: AbortSignal, report: (p: number) => void): Promise<string> {
-  const dir = path.join(folder, "Finished", "Graded clips"), photo = c.kind === "photo", ext = photo ? "jpg" : "mp4", stem = `${path.parse(c.file).name} graded${n > 1 ? ` v${n}` : ""}`;
+/** Saves a video that is one plain clip straight from the original, at full size. Null when it has to be put together instead. */
+export async function makeBare(v: Video, clips: Clip[], folder: string, work: string, grade: Grade | null, signal: AbortSignal, report: (state: "cutting" | "rendering", progress: number) => void) {
+  const s = v.shots[0], c = clips.find((x) => x.id === s.clip), [w, h] = SIZES[v.aspect];
+  if (!bare(v) || c?.kind !== "video" || Math.abs(c.width / c.height / (w / h) - 1) > 0.02) return null;
+  const dir = path.join(work, "edits", v.id), out = path.join(dir, "final.mp4"), d = decode(c); await rm(dir, { recursive: true, force: true }); await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, "look.cube"), toCube(grade ?? lookToGrade(v.look), v.title)); report("rendering", 0);
+  await run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...d.input, "-ss", s.start.toFixed(3), "-t", s.seconds.toFixed(3), "-i", path.join(folder, c.file), "-map", "0:v:0", ...(s.sound > 0 && c.audio ? ["-map", "0:a:0?", "-af", `volume=${s.sound.toFixed(2)}`, "-c:a", "aac", "-b:a", "256k"] : []),
+    "-vf", `${d.filter},scale=trunc(iw/2)*2:trunc(ih/2)*2,scale=in_color_matrix=bt709:in_range=tv,format=gbrp10le,lut3d=look.cube,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,${BT709}`,
+    "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-progress", "pipe:1", out],
+    { cwd: dir, signal, onOutput: (x) => { const m = /out_time_us=(\d+)/.exec(x); if (m) report("rendering", Math.min(1, Number(m[1]) / 1e6 / s.seconds)); } });
+  return out;
+}
+
+/** Saves one photo at full size in its colours. */
+export async function savePhoto(c: Clip, grade: Grade, n: number, folder: string, work: string, signal: AbortSignal): Promise<string> {
+  const dir = path.join(folder, "Finished", "Graded clips"), ext = "jpg", stem = `${path.parse(c.file).name} graded${n > 1 ? ` v${n}` : ""}`;
   await mkdir(dir, { recursive: true });
   let file = `${stem}.${ext}`;
   for (let i = 2; await exists(path.join(dir, file)); i++) file = `${stem} (${i}).${ext}`;
   const cube = `${c.id}.cube`, tmp = path.join(work, `saving.${ext}`);
   await writeFile(path.join(work, cube), toCube(grade, file));
-  const d = decode(c), lut = `scale=in_color_matrix=bt709:in_range=tv,format=gbrp10le,lut3d=${cube}`;
   try {
-    if (photo) await run("ffmpeg", ["-v", "error", "-nostdin", "-y", "-i", stillPath(work, c.id), "-vf", `format=gbrp,lut3d=${cube},format=yuvj444p`, "-q:v", "1", tmp], { cwd: work, signal });
-    else await run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...d.input, "-i", path.join(folder, c.file), "-map", "0:v:0", "-map", "0:a:0?", "-vf", `${d.filter},scale=trunc(iw/2)*2:trunc(ih/2)*2,${lut},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,${BT709}`,
-      "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-progress", "pipe:1", tmp],
-      { cwd: work, signal, onOutput: (s) => { const m = /out_time_us=(\d+)/.exec(s); if (m) report(Math.min(1, Number(m[1]) / 1e6 / c.seconds)); } });
+    await run("ffmpeg", ["-v", "error", "-nostdin", "-y", "-i", stillPath(work, c.id), "-vf", `format=gbrp,lut3d=${cube},format=yuvj444p`, "-q:v", "1", tmp], { cwd: work, signal });
     await rename(tmp, path.join(dir, file));
   } finally { await Promise.all([tmp, path.join(work, cube)].map((f) => rm(f, { force: true }))); }
   return file;
@@ -121,8 +130,10 @@ export async function saveClip(c: Clip, grade: Grade, n: number, folder: string,
 
 export async function deliver(render: string, folder: string, v: Video): Promise<string> {
   await mkdir(path.join(folder, "Finished", "Films"), { recursive: true });
-  const stem = v.title.replace(/[/\\:*?"<>|\u0000-\u001f]/g, "").replace(/^\.+/, "").trim() || v.id, file = `${stem}${v.id.match(/-\d+$/) && !stem.match(/\d$/) ? v.id.match(/-\d+$/)![0].replace("-", " ") : ""}.mp4`;
-  await rename(render, path.join(folder, "Finished", "Films", file));
-  return file;
+  const stem = v.title.replace(/[/\\:*?"<>|\u0000-\u001f]/g, "").replace(/^\.+/, "").trim() || v.id, file = `${stem}${v.id.match(/-\d+$/) && !stem.match(/\d$/) ? v.id.match(/-\d+$/)![0].replace("-", " ") : ""}`;
+  // Another film may already be using this name.
+  let to = `${file}.mp4`; for (let n = 2; await exists(path.join(folder, "Finished", "Films", to)); n++) to = `${file} (${n}).mp4`;
+  await rename(render, path.join(folder, "Finished", "Films", to));
+  return to;
 }
 export const readJson = async <T>(f: string, fallback: T): Promise<T> => { try { return JSON.parse(await readFile(f, "utf8")); } catch { return fallback; } };

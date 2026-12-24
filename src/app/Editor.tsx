@@ -2,9 +2,9 @@ import { ArrowClockwise, ArrowCounterClockwise, ArrowLeft, ArrowsLeftRight, Care
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { View } from "../../server/projects.ts";
 import { EFFECTS, ENTRANCES, EXITS, LOOKS, PLACES, TRANSITIONS, type Effect, type Entrance, type Exit, type TextKind, type Transition } from "../core/catalogue.ts";
-import { MIN_SHOT, framing, freeTrack, layout, lengthOf, pickFlashes, pictureSize, slowestFor } from "../core/plan.ts";
+import { MIN_SHOT, clipsOf, framing, freeTrack, layout, lengthOf, lookToGrade, pickFlashes, pictureSize, slowestFor } from "../core/plan.ts";
 import { SOUNDS, type SoundKind } from "../core/sounds.ts";
-import { SIZES, STYLES, type Aspect, type Clip, type Layer, type Look, type Shot, type Sound, type Text, type Video } from "../core/types.ts";
+import { SIZES, STYLES, type Aspect, type Clip, type ClipGrade, type Layer, type Look, type Shot, type Sound, type Text, type Video } from "../core/types.ts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
@@ -15,9 +15,11 @@ import { Slider } from "./controls.tsx";
 import { FlashPanel } from "./FlashTools.tsx";
 import { Effects, SOUND_NAMES, SoundLane, SoundPanel, type SoundRow } from "./SoundTools.tsx";
 import { needs, urlOf } from "./sources.ts";
-import { Act, Option, Pick as Chooser, Words, inControl } from "./kit.tsx";
+import { Act, Choice, Option, Pick as Chooser, Words, inControl } from "./kit.tsx";
 import { Playhead, Preview, type LayerRow } from "./Preview.tsx";
-import { References } from "./References.tsx";
+import { Ask } from "./Ask.tsx";
+import { GradeTools, TOOLS, type ColourPanel } from "./GradeTools.tsx";
+import { noteSpot, spotOf } from "./places.ts";
 import { SAMPLES, TextLane, TextPanel, type TextRow } from "./TextTools.tsx";
 import { Track, type Row } from "./Track.tsx";
 
@@ -44,40 +46,57 @@ function withShots(v: Edit, shots: Row[]): Edit {
   return { ...v, shots, layers, texts: v.texts.map((t) => { const [start, seconds] = shift(t.start, t.seconds); return { ...t, start, seconds }; }), sounds: v.sounds.map((s) => ({ ...s, at: shift(s.at, s.seconds)[0] })) };
 }
 
-export function Editor({ p, video, send, adder }: { p: View; video: Video; send: Send; adder: AddClip }) {
+export function Editor({ p, video, send, adder, onError }: { p: View; video: Video; send: Send; adder: AddClip; onError: (m: string) => void }) {
+  const [spot] = useState(() => spotOf(p.slug, video.id)); // where it was left
   const [v, setV] = useState<Edit>(() => ({ ...video, shots: video.shots.map((s) => ({ ...s, key: ++keyed })), texts: video.texts.map((t) => ({ ...t, key: ++keyed })), layers: video.layers.map((l) => ({ ...l, key: ++keyed })), sounds: video.sounds.map((s) => ({ ...s, key: ++keyed })) }));
-  const [noise, setNoise] = useState(0), effects = useRef<Effects>(null!); effects.current ??= new Effects(); // the selected sound effect
+  const [noise, setNoise] = useState(() => (spot.kind === "sound" ? v.sounds[spot.index]?.key ?? 0 : 0)), effects = useRef<Effects>(null!); effects.current ??= new Effects(); // the selected sound effect
   useEffect(() => () => effects.current.close(), []);
   const [round] = useState(p.prior[video.id]?.n ?? 0), [adding, setAdding] = useState(false);
-  const [over, setOver] = useState(0); // the selected layer
-  const [muted, setMuted] = useState(false), [view, setView] = useState({ z: 1, x: 0, y: 0 }), copied = useRef<{ shot?: Shot; text?: TextRow; layer?: LayerRow; sound?: SoundRow }>({});
-  const [word, setWord] = useState(0); // the selected text
-  const [picked, setPicked] = useState(v.shots[0].key);
-  const [panel, setPanel] = useState<"shot" | "text" | "film" | "refs">("shot");
+  const was = <T extends { key: number }>(kind: string, all: T[]) => (spot.kind === kind ? all[spot.index]?.key ?? 0 : 0);
+  const [over, setOver] = useState(() => was("layer", v.layers)); // the selected layer
+  const [muted, setMuted] = useState(false), [view, setView] = useState(spot.view), copied = useRef<{ shot?: Shot; text?: TextRow; layer?: LayerRow; sound?: SoundRow }>({});
+  const [word, setWord] = useState(() => was("text", v.texts)); // the selected text
+  const [picked, setPicked] = useState(() => was("shot", v.shots) || v.shots[0].key);
+  const [panel, setPanel] = useState<PanelId>(() => (PANELS.includes(spot.panel as PanelId) ? spot.panel as PanelId : "shot"));
+  const [tone, setTone] = useState<ColourPanel | "whole">("match");
   const [history, setHistory] = useState<{ past: Edit[]; future: Edit[] }>({ past: [], future: [] });
   const [saved, setSaved] = useState(true);
-  const head = useRef<Playhead>(null!); head.current ??= new Playhead();
+  const head = useRef<Playhead>(null!); if (!head.current) { head.current = new Playhead(); head.current.t = Math.max(0, Math.min(spot.t, lengthOf(video.shots) - 1 / 30)); }
   const h = head.current, stage = useRef<HTMLDivElement>(null);
+  // Notes where things are, so coming back finds them the same.
+  useEffect(() => {
+    const [kind, index] = noise ? ["sound", v.sounds.findIndex((s) => s.key === noise)] as const : word ? ["text", v.texts.findIndex((s) => s.key === word)] as const : over ? ["layer", v.layers.findIndex((s) => s.key === over)] as const : ["shot", v.shots.findIndex((s) => s.key === picked)] as const;
+    noteSpot(p.slug, video.id, { panel, kind, index: Math.max(0, index), view });
+  }, [panel, noise, word, over, picked, view, v]);
+  useEffect(() => {
+    let due: ReturnType<typeof setTimeout> | undefined; const note = () => { due = undefined; noteSpot(p.slug, video.id, { t: h.t }); }, stop = h.subscribe(() => { due ??= setTimeout(note, 250); });
+    return () => { stop(); if (due) { clearTimeout(due); note(); } };
+  }, []);
   const clips = useMemo(() => new Map(p.clips.map((c) => [c.id, c])), [p.clips]);
   const plain = useMemo(() => strip(v), [v]), places = useMemo(() => layout(v.shots), [v.shots]);
   const at = Math.max(0, v.shots.findIndex((s) => s.key === picked)), shot = v.shots[at], clip = clips.get(shot.clip);
   // Flash sequences are only prepared once a change has settled.
   const [settled, setSettled] = useState(plain); useEffect(() => { const t = setTimeout(() => setSettled(plain), 450); return () => clearTimeout(t); }, [plain]);
   const needOf = (s: Shot | Layer) => needs(p, settled, s);
-  const used = useMemo(() => [...settled.shots, ...settled.layers].map(needOf), [settled, p.grades, p.tripLook]), needed = new Set(used);
+  const used = useMemo(() => [...settled.shots, ...settled.layers].map(needOf), [settled, p.plan, p.tripLook]), needed = new Set(used);
   // Clips are prepared from the playhead onwards, so the part being looked at is ready first.
   const ready = useProxies(p, used, () => { const i = Math.max(0, places.findLastIndex((x) => x.start <= h.t)); return [...v.layers.filter((l) => h.t < l.at + l.seconds && h.t > l.at - 3).map(needOf), ...v.shots.slice(i).map(needOf)]; }), done = [...needed].filter((id) => ready.has(id)).length;
 
   // Saves shortly after the last change, and at once when leaving. Rendering waits for "Make new version".
   const unsaved = useRef<Edit | null>(null), flush = useRef(async () => {});
-  flush.current = async () => { const u = unsaved.current; if (!u) return; unsaved.current = null; const ok = await send("/edit", { id: v.id, video: strip(u), round }); if (!ok) unsaved.current ??= u; setSaved(ok && !unsaved.current); };
-  const put = (next: Edit) => { unsaved.current = next; setSaved(false); setV(next); };
+  flush.current = async () => {
+    const u = unsaved.current; if (!u) return; unsaved.current = null; const ok = await send("/edit", { id: v.id, video: strip(u), round }); if (!ok) unsaved.current ??= u; setSaved(ok && !unsaved.current); };
+  const put = (raw: Edit) => {
+    // A photo or clip that was already coloured brings its colours when it joins the video.
+    const had = new Set(clipsOf(v)), joined = clipsOf(raw).filter((id) => !had.has(id) && p.grades[id] && !raw.grades?.[id]), next = joined.length ? { ...raw, grades: { ...raw.grades, ...Object.fromEntries(joined.map((id) => [id, p.grades[id]])) } } : raw;
+    unsaved.current = next; setSaved(false); setV(next); };
   useEffect(() => { const t = setTimeout(() => flush.current(), 500); return () => clearTimeout(t); }, [v]);
   useEffect(() => { const go = () => { flush.current(); }; addEventListener("pagehide", go); return () => { removeEventListener("pagehide", go); go(); }; }, []);
 
   const remember = () => setHistory((x) => ({ past: [...x.past.slice(-99), v], future: [] }));
   const undo = () => { const last = history.past.at(-1); if (last) { setHistory({ past: history.past.slice(0, -1), future: [v, ...history.future] }); put(last); } };
   const redo = () => { const next = history.future[0]; if (next) { setHistory({ past: [...history.past, v], future: history.future.slice(1) }); put(next); } };
+  const paint = (all: Record<string, ClipGrade | null>) => put({ ...v, grades: Object.fromEntries(Object.entries({ ...v.grades, ...all }).filter((x): x is [string, ClipGrade] => !!x[1])) });
   const change = (patch: Partial<Shot>, key = shot.key) => put(withShots(v, v.shots.map((s) => (s.key === key ? { ...s, ...patch } : s))));
   const step = (patch: Partial<Shot>) => { remember(); change(patch); };
   const film = (patch: Partial<Edit>) => put({ ...v, ...patch });
@@ -196,24 +215,31 @@ export function Editor({ p, video, send, adder }: { p: View; video: Video; send:
 
   const [w, hh] = pictureSize(v);
   const room = shot.run ? 0 : clip && clip.kind === "video" ? clip.seconds - 0.05 : 0;
-  const longest = shot.run ? 20 : clip?.kind === "photo" ? 10 : Math.min(20, (room - shot.start) / shot.speed);
+  const longest = shot.run ? 20 : clip?.kind === "photo" ? 10 : Math.min(120, (room - shot.start) / shot.speed);
   const slider = (label: string, hint: string, key: "sound", rest: number) => <Slider label={label} hint={hint} min={0} max={1} rest={rest} value={shot[key]} onStart={remember} onChange={(x) => change({ [key]: x })} />;
   const look = (label: string, hint: string, key: keyof Look, min: number, max: number, rest: number) => <Slider label={label} hint={hint} min={min} max={max} rest={rest} value={v.look[key]} onStart={remember} onChange={(x) => film({ look: { ...v.look, [key]: x } })} />;
   const words = (label: string, value: string, max: number, on: (s: string) => void, hint = "") => <Words label={label} value={value} maxLength={max} placeholder={hint} onFocus={remember} onChange={(e) => on(e.target.value)} />;
   const choose = <T extends string>(label: string, value: T, options: [T, string][], on: (x: T) => void, off = false) => <Chooser label={label} value={value} disabled={off} options={options} onChange={on} />;
-  const changed = p.stale.includes(v.id) || !saved, built = p.built[v.id];
+  const toColour = () => {
+    // Colours the picture on screen: if what is selected is not showing, the shot at the playhead is taken instead.
+    const [from, long] = layer ? [layer.at, layer.seconds] : [places[at].start, shot.seconds];
+    if (h.t < from - 0.01 || h.t >= from + long) select("shot", v.shots[Math.max(0, places.findLastIndex((x) => x.start <= h.t))].key);
+    setPanel("colour"); if (tone === "whole") setTone("match"); };
+  // The selected layer or shot is what the colour tools change. A flash sequence has many clips, so it only follows the whole video.
+  const toned = layer ?? shot, tonedClip = toned.run ? undefined : clips.get(toned.clip), all = clipsOf(plain), base = p.tripLook ?? lookToGrade(v.look), mine = tonedClip ? v.grades?.[tonedClip.id] ?? null : null, whole = tone === "whole" || !tonedClip;
+  const changed = p.stale.includes(v.id) || !saved, built = p.built[v.id], finished = p.finished.some((m) => m.of === `film:${v.id}`);
 
   return (
     <div className="editor">
       <div className="viewer">
-        <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}`}><ArrowLeft aria-hidden />Films</a></Act><strong>{v.title || "Untitled"}</strong><span className="dim small" role="status">{done < needed.size ? `Preparing clips, ${done} of ${needed.size}` : saved ? "All changes saved" : "Saving…"}</span>
+        <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}`}><ArrowLeft aria-hidden />Videos</a></Act><strong>{v.title || "Untitled"}</strong><span className="dim small" role="status">{done < needed.size ? `Preparing clips, ${done} of ${needed.size}` : saved ? "All changes saved" : "Saving…"}</span>
           <div className="viewzoom" role="group" aria-label="Zoom the view"><Act label="Zoom out" tip="Zoom the view out" keys="−" size="icon-sm" onClick={() => zoomView(view.z / 1.25)}><Minus /></Act><Act size="sm" className="w-13 tabular-nums" tip="Fit the picture. You can also pinch, or hold ⌘ and scroll. This only changes your view." keys="0" onClick={() => setView({ z: 1, x: 0, y: 0 })}>{Math.round(view.z * 100)}%</Act><Act label="Zoom in" tip="Zoom the view in" keys="+" size="icon-sm" onClick={() => zoomView(view.z * 1.25)}><Plus /></Act></div></div>
         <div className="screenbox" ref={stage}><div className="pan" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--vz": view.z } as CSSProperties}><Preview p={p} v={plain} head={h} ready={ready} muted={muted} effects={effects.current} hands={{ texts: v.texts, text: word, onText: pickText, onPlaceText: (key, x, y) => retext({ x, y }, key), layers: v.layers, layer: over, onLayer: pickLayer, onChangeLayer: (key, patch) => relayer(patch, key),
           shot: at, onShot: (i) => { if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), onGrab: remember }} /></div></div>
-        <Track v={v} p={p} clips={clips} places={places} head={h} picked={word || over || noise ? 0 : shot.key} over={over} ready={ready} muted={muted} onMute={() => setMuted(!muted)} onPick={pick} onLayer={pickLayer} onLayerChange={(key, patch) => relayer(patch, key)} onDropClip={dropClip} onMusic={() => setPanel("film")}
+        <Track v={v} p={p} zoom0={spot.zoom} onZoom={(zoom) => noteSpot(p.slug, video.id, { zoom })} clips={clips} places={places} head={h} picked={word || over || noise ? 0 : shot.key} over={over} ready={ready} muted={muted} onMute={() => setMuted(!muted)} onPick={pick} onLayer={pickLayer} onLayerChange={(key, patch) => relayer(patch, key)} onDropClip={dropClip} onMusic={() => setPanel("film")}
           menu={<><ContextMenuItem onSelect={split}><Scissors />Split at the playhead<ContextMenuShortcut>S</ContextMenuShortcut></ContextMenuItem><ContextMenuItem onSelect={twin}><CopySimple />Duplicate<ContextMenuShortcut>⌘D</ContextMenuShortcut></ContextMenuItem>
             {layer ? <ContextMenuItem onSelect={lower}><StackMinus />Put in main row</ContextMenuItem> : <ContextMenuItem onSelect={lift} disabled={v.shots.length < 2}><StackPlus />Put on top</ContextMenuItem>}
-            <ContextMenuItem onSelect={() => { location.hash = `/${p.slug}/colour/${(layer ?? shot).clip}`; }}><Palette />Colour this clip</ContextMenuItem><ContextMenuSeparator /><ContextMenuItem variant="destructive" onSelect={layer ? dropLayer : remove} disabled={!layer && v.shots.length < 2}><Trash />Remove<ContextMenuShortcut>Delete</ContextMenuShortcut></ContextMenuItem></>}
+            <ContextMenuItem onSelect={() => toColour()}><Palette />Colour</ContextMenuItem><ContextMenuSeparator /><ContextMenuItem variant="destructive" onSelect={layer ? dropLayer : remove} disabled={!layer && v.shots.length < 2}><Trash />Remove<ContextMenuShortcut>Delete</ContextMenuShortcut></ContextMenuItem></>}
           noises={v.sounds.length ? (pps, total, spots) => <SoundLane sounds={v.sounds} picked={noise} pps={pps} total={total} spots={spots} head={h} onPick={pickSound} onGrab={remember} onChange={(key, patch) => resound(patch, key)} /> : null}
           lane={(pps, total, spots) => <TextLane texts={v.texts} picked={word} pps={pps} total={total} spots={spots} head={h} onPick={pickText} onGrab={remember} onChange={(key, patch) => retext(patch, key)} />} onMove={move}
           onTrim={(key, patch) => change(patch, key)} onGrab={remember}
@@ -232,10 +258,10 @@ export function Editor({ p, video, send, adder }: { p: View; video: Video; send:
           onToggle={toggle} onFull={() => { setView({ z: 1, x: 0, y: 0 }); if (document.fullscreenElement) document.exitFullscreen(); else stage.current?.requestFullscreen(); }} />
       </div>
       <div className="inspector">
-        <Tabs value={panel} onValueChange={(x) => setPanel(x as typeof panel)} className="panels"><TabsList className="mx-4 mt-3.5 w-auto shrink-0" aria-label="What to edit">{([["shot", noise ? "Sound" : over ? "Layer" : "Shot"], ["text", "Text"], ["film", "Film"], ["refs", "Reference"]] as const).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}</TabsList>
+        <Tabs value={panel} onValueChange={(x) => (x === "colour" ? toColour() : setPanel(x as PanelId))} className="panels"><TabsList className="mx-4 mt-3.5 w-auto shrink-0 [&>*]:px-1.5" aria-label="What to edit">{([["ask", "Ask"], ["shot", noise ? "Sound" : over ? "Layer" : "Shot"], ["text", "Text"], ["colour", "Colour"], ["film", "Video"]] as const).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}</TabsList>
         <TabsContent value={panel} className="scroll">
           {panel === "shot" && sound && <SoundPanel s={sound} total={total} effects={effects.current} onGrab={remember} onChange={(x) => resound(x)} onCopy={twin} onRemove={dropSound} amount={(label, hint, value, min, max, show, on) => <Amount label={label} hint={hint} value={value} min={min} max={max} show={show} onStart={remember} onChange={on} />} />}
-          {panel === "shot" && layer && <LayerPanel p={p} v={v} l={layer} clip={clips.get(layer.clip)} what={p.notes[layer.clip]?.what ?? ""} aspect={v.aspect} colour={`#/${p.slug}/colour/${layer.clip}`} onGrab={remember} onChange={(x) => relayer(x)} onStep={stepLayer} onCopy={twin} onLower={lower} onRemove={dropLayer} choose={choose} />}
+          {panel === "shot" && layer && <LayerPanel p={p} v={v} l={layer} clip={clips.get(layer.clip)} what={p.notes[layer.clip]?.what ?? ""} aspect={v.aspect} onColour={toColour} onGrab={remember} onChange={(x) => relayer(x)} onStep={stepLayer} onCopy={twin} onLower={lower} onRemove={dropLayer} choose={choose} />}
           {panel === "shot" && !layer && !sound && clip && <>
             <div className="row shotname"><h3>Shot {at + 1} of {v.shots.length}</h3>
               <Act label="Move earlier" disabled={!at} onClick={() => move(at, at - 1)}><CaretLeft /></Act><Act label="Move later" disabled={at === v.shots.length - 1} onClick={() => move(at, at + 1)}><CaretRight /></Act></div>
@@ -254,14 +280,29 @@ export function Editor({ p, video, send, adder }: { p: View; video: Video; send:
               (x) => { const speed = Number(x); step({ speed, sound: speed === 1 ? shot.sound : 0, seconds: Math.max(MIN_SHOT, Math.min(shot.seconds, Math.floor(((room - shot.start) / speed) * 30) / 30)) }); })}
             {!shot.run && <h3>Sound</h3>}
             {shot.run ? null : !clip.audio ? <p className="dim small">This clip has no sound.</p> : shot.speed !== 1 ? <p className="dim small">Sound is off when the speed is changed.</p> : slider("Volume", "How loud this clip is", "sound", 0)}
-            <div className="acts"><Act asChild tip="Colour this clip by hand"><a href={`#/${p.slug}/colour/${clip.id}`}><Palette aria-hidden />Colour</a></Act><Act onClick={lift} disabled={v.shots.length < 2} tip="Take this shot out of the main row and show it on top of the film"><StackPlus aria-hidden />Put on top</Act><Act onClick={twin} tip="Make a copy" keys="⌘D"><CopySimple aria-hidden />Duplicate</Act><Act onClick={remove} disabled={v.shots.length < 2} tip="Remove from this film. The clip stays in your footage." keys="Delete"><Trash aria-hidden />Remove</Act></div>
+            <div className="acts"><Act onClick={toColour} tip="Change this shot's colours"><Palette aria-hidden />Colour</Act><Act onClick={lift} disabled={v.shots.length < 2} tip="Take this shot out of the main row and show it on top of the film"><StackPlus aria-hidden />Put on top</Act><Act onClick={twin} tip="Make a copy" keys="⌘D"><CopySimple aria-hidden />Duplicate</Act><Act onClick={remove} disabled={v.shots.length < 2} tip="Remove from this video. The clip stays in your footage." keys="Delete"><Trash aria-hidden />Remove</Act></div>
           </>}
           {panel === "text" && <TextPanel t={text} total={lengthOf(v.shots)} onAdd={(k) => addText(k)} onGrab={remember} onChange={(patch) => retext(patch)} onCopy={() => text && addText(text.kind, text)} onRemove={dropText}
             amount={(label, hint, value, min, max, show, on) => <Amount label={label} hint={hint} value={value} min={min} max={max} show={show} onStart={remember} onChange={on} />} />}
-          {panel === "refs" && <><h3>For version {(built?.version ?? 0) + 1}</h3><References p={p} ids={p.refs[v.id] ?? []} to={{ film: v.id }} version={`version ${(built?.version ?? 0) + 1}`} send={send} />
-            <h3>Follow the reference</h3><p className="dim small">Claude studies its structure, timing and titles, then redoes this edit with your clips. Small still frames of both go to Claude. Nothing is rendered until you make the version, and you can switch back to the edit you have now.</p>
-            <div className="mt-2.5 flex flex-wrap gap-2"><Act variant="secondary" disabled={!!p.work || !p.refs[v.id]?.length} onClick={async () => { h.set(h.t, false); await flush.current(); await send("/change", { id: v.id, like: true }); }}><Sparkle aria-hidden />Redo it like this</Act>
-              {p.prior[v.id] && <Act disabled={!!p.work} onClick={async () => { await flush.current(); await send("/goback", { id: v.id }); }}><ArrowsLeftRight aria-hidden />Switch to the other edit</Act>}</div></>}
+          {panel === "ask" && <><Ask p={p} title="What should change?" hint="Shorter, start with the boat, warmer colours" follow="Redo it like the reference" draft={`video.${v.id}`} to={{ film: v.id }} ids={p.refs[v.id] ?? []} about={`version ${(built?.version ?? 0) + 1}`} send={send}
+            note="Claude redoes this edit: shots, text, sound or colour. Small still frames go to Claude, your videos stay on this Mac. Nothing is rendered until you make the version."
+            onAsk={async (wish) => { h.set(h.t, false); await flush.current(); return send("/change", { id: v.id, note: wish, draft: true }); }} />
+            {p.prior[v.id] && <><h3>Your other edit</h3><p className="dim small">The edit from before Claude's last change is kept. You can go back and forth.</p><Act className="mt-2" variant="secondary" disabled={!!p.work} onClick={async () => { await flush.current(); await send("/goback", { id: v.id }); }}><ArrowsLeftRight aria-hidden />Switch to the other edit</Act></>}</>}
+          {panel === "colour" && <>
+            <Choice className="w-full" label="What to colour" value={whole ? "whole" : "one"} options={[["one", layer ? "This layer" : "This shot"], ["whole", "Whole video"]]} onChange={(x) => { if (x === "whole") setTone("whole"); else if (tonedClip) setTone("match"); }} />
+            {whole ? <>{!tonedClip && <p className="dim small">A flash sequence follows the whole video. Clips in it that have their own colours keep them.</p>}
+              {p.tripLook ? <><p className="dim small">One look is on for the whole trip, so it is used here.</p><Act className="mt-2" variant="secondary" onClick={() => send("/triplook", { grade: null })}>Stop using it</Act></> : <>
+            {choose("Look", Object.keys(LOOKS).find((k) => JSON.stringify(LOOKS[k].look) === JSON.stringify(v.look)) ?? "own", [...(Object.values(LOOKS).some((l) => JSON.stringify(l.look) === JSON.stringify(v.look)) ? [] : [["own", "Your own mix"] as [string, string]]), ...named(LOOKS)], (k) => { if (LOOKS[k]) { remember(); film({ look: LOOKS[k].look }); } })}
+            {look("Brightness", "Overall brightness", "exposure", -0.7, 0.7, 0)}{look("Contrast", "The gap between dark and bright", "contrast", -0.5, 0.7, 0)}{look("Warmth", "Cool to warm", "warmth", -0.4, 0.4, 0)}{look("Saturation", "How strong the colours are", "saturation", 0, 1.4, 1)}{look("Golden teal", "Warm highlights and cool shadows", "goldTeal", 0, 1, 0)}
+            <p className="dim small">Clips with their own colours keep them.</p>
+              </>}</> : <>
+              <div className="toned"><img src={`/files/${p.slug}/thumb/${tonedClip.id}`} alt="" /><p className="dim small">{mine ? "This clip has its own colours in this video." : "Follows the whole video until you change something."}</p></div>
+              <Choice className="w-full" label="Colour tools" value={tone as ColourPanel} options={TOOLS} onChange={setTone} />
+              <div className="mt-4"><GradeTools p={p} made={{ ...p.grades, ...v.grades }} clip={tonedClip} panel={tone as ColourPanel} own={mine} base={base} to={{ film: v.id }} send={send} onGrab={remember} onChange={(g) => paint({ [tonedClip.id]: g })} onError={onError} /></div>
+              <div className="acts"><Act disabled={!mine || all.length < 2} tip="Gives every clip in this video the same colours. Undo brings theirs back." onClick={() => { remember(); paint(Object.fromEntries(all.map((id) => [id, mine]))); }}>Use on every shot</Act><Act disabled={!mine} tip="Follow the whole video again" onClick={() => { remember(); paint({ [tonedClip.id]: null }); }}>Reset</Act></div>
+              <ColourWish key={tonedClip.id} busy={!!p.work} name={layer ? "layer" : "shot"} onAsk={async (wish) => { h.set(h.t, false); await flush.current(); return send("/askcolour", { ids: [tonedClip.id], wish, film: v.id }); }} />
+            </>}
+          </>}
           {panel === "film" && <>
             {words("Title", v.title, 40, (title) => film({ title }))}
             {words("Under the title", v.subtitle, 60, (subtitle) => film({ subtitle }), "Nothing")}
@@ -272,23 +313,28 @@ export function Editor({ p, video, send, adder }: { p: View; video: Video; send:
             {choose("Title at the start", v.untitled ? "off" : "on", [["on", "Shown"], ["off", "Left out"]], (x) => { remember(); film({ untitled: x === "off" || undefined }); })}
             {choose("Music", v.music, [["", "None, natural sound"], ...p.songs.map((s) => [s.file, nameOf(s.file)] as [string, string])], (music) => { remember(); film({ music, musicStart: 0 }); })}
             {!p.songs.length && <p className="dim small">Add a song to your footage to use it here.</p>}
-            <h3>Colour of the whole film</h3>
-            {choose("Look", Object.keys(LOOKS).find((k) => JSON.stringify(LOOKS[k].look) === JSON.stringify(v.look)) ?? "own", [...(Object.values(LOOKS).some((l) => JSON.stringify(l.look) === JSON.stringify(v.look)) ? [] : [["own", "Your own mix"] as [string, string]]), ...named(LOOKS)], (k) => { if (LOOKS[k]) { remember(); film({ look: LOOKS[k].look }); } })}
-            {look("Brightness", "Overall brightness", "exposure", -0.7, 0.7, 0)}{look("Contrast", "The gap between dark and bright", "contrast", -0.5, 0.7, 0)}{look("Warmth", "Cool to warm", "warmth", -0.4, 0.4, 0)}{look("Saturation", "How strong the colours are", "saturation", 0, 1.4, 1)}{look("Golden teal", "Warm highlights and cool shadows", "goldTeal", 0, 1, 0)}
-            <p className="dim small">{p.tripLook ? "The look for the whole trip is on, so it is used instead of these." : "Clips you coloured yourself keep their own colours."}</p>
           </>}
         </TabsContent></Tabs>
         <Popover><PopoverTrigger asChild><Act size="sm" className="mx-2.5 mb-1 self-start"><Keyboard aria-hidden />Shortcuts</Act></PopoverTrigger>
           <PopoverContent align="end" className="w-88 p-4"><PopoverTitle>Shortcuts</PopoverTitle><dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5 text-[13px]">{KEYS.map(([k, what]) => <div key={k} className="contents"><dt className="flex gap-1">{k.split(" ").map((x) => <Kbd key={x}>{x}</Kbd>)}</dt><dd className="text-muted-foreground">{what}</dd></div>)}</dl></PopoverContent></Popover>
         <div className="apply">
-          <p className="dim small">{p.work ? "Working on it now. You can keep editing." : changed ? "The finished film does not have your changes yet." : built?.file ? "The finished film matches this edit." : "This film has not been made yet."} {!p.work && changed && built?.file ? "Your earlier version is kept." : ""}</p>
-          <Act variant="default" size="lg" disabled={!!p.work || (!changed && built?.state === "done")} onClick={async () => { h.set(h.t, false); await flush.current(); await send("/build", { id: v.id }); }}>{built?.file ? "Make new version" : "Make this film"}</Act>
+          <p className="dim small">{p.work ? "Working on it now. You can keep editing." : changed ? "The finished video does not have your changes yet." : finished ? "The finished video matches this edit." : "This video has not been made yet."} {!p.work && changed && finished ? "Your earlier version is kept." : ""}</p>
+          <Act variant="default" size="lg" disabled={!!p.work || (!changed && built?.state === "done")} onClick={async () => { h.set(h.t, false); await flush.current(); await send("/build", { id: v.id }); }}>{finished ? "Make new version" : "Make this video"}</Act>
         </div>
       </div>
     </div>
   );
 }
 
+/** Asking for one shot's colours in words. */
+function ColourWish({ busy, name, onAsk }: { busy: boolean; name: string; onAsk: (wish: string) => Promise<boolean> }) {
+  const [wish, setWish] = useState("");
+  return <form className="mt-4" onSubmit={async (e) => { e.preventDefault(); if (wish.trim() && !busy && await onAsk(wish.trim())) setWish(""); }}><Words label={`Or tell Claude how this ${name} should look`} value={wish} maxLength={600} placeholder="Softer, golden evening light" onChange={(e) => setWish(e.target.value)} />
+    <Act type="submit" variant="secondary" disabled={busy || !wish.trim()}><Sparkle aria-hidden />Ask Claude</Act></form>;
+}
+
+const PANELS = ["ask", "shot", "text", "colour", "film"] as const;
+type PanelId = (typeof PANELS)[number];
 /** A slider for a plain quantity, such as seconds. */
 const Amount = (a: { label: string; hint: string; value: number; min: number; max: number; show: string; onStart: () => void; onChange: (x: number) => void }) => <Slider {...a} step={1 / 30} />;
 
@@ -305,7 +351,7 @@ function Zoomed({ s, clip, box, fit, still, onGrab, onChange }: { s: Pick<Shot, 
   </>;
 }
 
-function LayerPanel({ p, v, l, clip, what, aspect, colour, onGrab, onChange, onStep, onCopy, onLower, onRemove, choose }: { p: View; v: Pick<Video, "aspect" | "bars" | "music">; l: LayerRow; clip: Clip | undefined; what: string; aspect: Aspect; colour: string; onGrab: () => void; onChange: (x: Partial<Layer>) => void; onStep: (x: Partial<Layer>) => void; onCopy: () => void; onLower: () => void; onRemove: () => void;
+function LayerPanel({ p, v, l, clip, what, aspect, onColour, onGrab, onChange, onStep, onCopy, onLower, onRemove, choose }: { p: View; v: Pick<Video, "aspect" | "bars" | "music">; l: LayerRow; clip: Clip | undefined; what: string; aspect: Aspect; onColour: () => void; onGrab: () => void; onChange: (x: Partial<Layer>) => void; onStep: (x: Partial<Layer>) => void; onCopy: () => void; onLower: () => void; onRemove: () => void;
   choose: (label: string, value: string, options: [string, string][], on: (x: string) => void) => React.ReactNode }) {
   const [w, h] = pictureSize({ aspect, bars: v.bars }); if (!clip) return null;
   const spot = Object.entries(PLACES).find(([, q]) => (["x", "y", "w", "h"] as const).every((k) => Math.abs(q[k] - l[k]) < 0.004))?.[0] ?? "own", room = clip.kind === "video" && !l.run ? clip.seconds - 0.05 - l.seconds * l.speed : 0;
@@ -327,7 +373,7 @@ function LayerPanel({ p, v, l, clip, what, aspect, colour, onGrab, onChange, onS
     {room > 0.05 && <Amount label="Part of the clip" hint="Slides through the clip without changing the length" value={l.start} min={0} max={room} show={`from ${l.start.toFixed(1)} s`} onStart={onGrab} onChange={(start) => onChange({ start })} />}
     {!l.run && <h3>Sound</h3>}
     {l.run ? null : !clip.audio ? <p className="dim small">This clip has no sound.</p> : l.speed !== 1 ? <p className="dim small">Sound is off when the speed is changed.</p> : part("Volume", "How loud this layer is", "sound", 0, 0)}
-    <div className="acts"><Act asChild tip="Colour this clip by hand"><a href={colour}><Palette aria-hidden />Colour</a></Act><Act onClick={onLower} tip="Make this a shot in the main row"><StackMinus aria-hidden />Put in main row</Act><Act onClick={onCopy} tip="Make a copy" keys="⌘D"><CopySimple aria-hidden />Duplicate</Act><Act onClick={onRemove} tip="Remove from this film. The clip stays in your footage." keys="Delete"><Trash aria-hidden />Remove</Act></div>
+    <div className="acts"><Act onClick={onColour} tip="Change this layer's colours"><Palette aria-hidden />Colour</Act><Act onClick={onLower} tip="Make this a shot in the main row"><StackMinus aria-hidden />Put in main row</Act><Act onClick={onCopy} tip="Make a copy" keys="⌘D"><CopySimple aria-hidden />Duplicate</Act><Act onClick={onRemove} tip="Remove from this video. The clip stays in your footage." keys="Delete"><Trash aria-hidden />Remove</Act></div>
   </>;
 }
 

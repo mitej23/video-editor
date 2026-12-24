@@ -4,7 +4,7 @@ import { Slider } from "@/components/ui/slider";
 import { clock } from "./api.ts";
 import { Act, Flip, inControl } from "./kit.tsx";
 
-export type Source = { key: string; src: string; label: string };
+export type Source = { key: string; src: string; label: string; poster?: string };
 type Clock = { time: number; playing: boolean };
 
 /** Shows one source. When it changes, the old picture stays until the new one has reached the same moment. */
@@ -14,7 +14,7 @@ function Pane({ source, photo, muted, now, onVideo }: { source: Source; photo: b
   const layers = shown.key === source.key ? [source] : [shown, source];
   return <div className="pane">
     {layers.map((s) => photo ? <img key={s.key} src={s.src} alt={s.label} onLoad={() => setShown(s)} />
-      : <video key={s.key} src={s.src} playsInline preload="auto" aria-label={s.label} muted={muted || s.key !== source.key} style={{ opacity: s.key === shown.key ? 1 : 0 }}
+      : <video poster={s.poster} key={s.key} src={s.src} playsInline preload="auto" aria-label={s.label} muted={muted || s.key !== source.key} style={{ opacity: s.key === shown.key ? 1 : 0 }}
         ref={(v) => { if (v && s.key === source.key && s.key === shown.key) onVideo(v); }}
         onError={() => setFailed(s.key)}
         onLoadedMetadata={(e) => { e.currentTarget.currentTime = Math.min(now.time, Math.max(0, e.currentTarget.duration - 0.05)); }}

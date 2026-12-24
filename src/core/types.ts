@@ -40,25 +40,27 @@ export type Video = {
   music: string; musicStart: number; ending: string; look: Look; shots: Shot[]; texts: Text[]; layers: Layer[]; sounds: Sound[];
   bars?: boolean; // a widescreen picture between black bars, inside a taller frame
   untitled?: boolean; // leaves out the title at the start
+  grades?: Record<string, ClipGrade>; // colours of clips in this video, by clip. They belong to the video, so its versions remember them and other videos are not touched
 };
 export type Plan = { summary: string; videos: Video[] };
 export type Song = { file: string; seconds: number; bpm: number; first: number }; // first = time of the first beat
 
 export type Built = { state: "waiting" | "cutting" | "rendering" | "done" | "failed"; progress: number; file?: string; seconds?: number; error?: string; version?: number; colours?: string; edit?: string };
 export type ClipGrade = { grade: Grade; from?: string }; // from = the clip or reference it was matched to
-export type Work = { step: "watching" | "planning" | "making" | "saving"; done: number; total: number } | null;
+export type Work = { step: "watching" | "planning" | "making" | "saving" | "colouring"; done: number; total: number } | null;
 export type Project = {
   slug: string; name: string; brief: string; clips: Clip[]; songs: Song[]; notes: Record<string, Notes>;
   plan: Plan | null; built: Record<string, Built>; work: Work; error: string | null; folder: string; ignored: string[];
-  grades: Record<string, ClipGrade>; tripLook: Grade | null; looks: Clip[]; // looks = reference pictures and videos, never edited into films
-  refs: Record<string, string[]>; // which looks each film's next version is modelled on, by film id
+  grades: Record<string, ClipGrade>; // colours of photos, by id. A clip here is only the start for videos it is added to
+  tripLook: Grade | null; looks: Clip[]; // looks = reference pictures and videos, never edited into films
+  refs: Record<string, string[]>; // which looks something is modelled on: a film's next version by film id, a photo by "photo:" and its id, and "new" for a video not started yet
   prior: Record<string, { video: Video; n: number }>; // each film as it was before Claude last redid its edit; n counts those times
   sources: Record<string, { link: string; by: string }>; // where a look came from
-  saved: string | null; // last clip exported from the Colour tab
+  saved: string | null; // last picture or clip saved
   finished: Made[]; origins: Record<string, Origin>; // origins are keyed by path inside Finished
 };
 /** A file the app made. The id changes whenever the file does. */
 export type Made = { id: string; file: string; name: string; group: "film" | "clip" | "earlier"; kind: "video" | "photo"; seconds: number; width: number; height: number; bytes: number; made: number } & Partial<Origin>;
 /** Which video a file is a version of: a clip id, or "film:" and the planned video. */
-export type Origin = { of: string; n: number; grade?: Grade; video?: Video; refs?: string[] }; // what it was made from, so it can be opened again
-export type Summary = { slug: string; name: string; clips: number; videos: number; cover: string | null; from: string | null; to: string | null; working: boolean };
+export type Origin = { of: string; n: number; grade?: Grade; video?: Video; refs?: string[] }; // what it was made from, so it can be opened again. A film may since have been removed
+export type Summary = { slug: string; name: string; clips: number; photos: number; videos: number; cover: string | null; from: string | null; to: string | null; working: boolean };

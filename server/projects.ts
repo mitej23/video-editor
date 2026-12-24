@@ -3,23 +3,23 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { tidyGrade, toCube, type Grade } from "../src/core/grade.ts";
-import { clipsOf, flashes, lookToGrade, slugify, tidyPlan, tidyVideo } from "../src/core/plan.ts";
-import type { Built, Clip, Notes, Plan, Project, Song, Summary, Video } from "../src/core/types.ts";
-import { plan as askPlan, revise as askRevise, watch } from "./claude.ts";
-import { exists, flashRun, listMade, readClip, saveJson, scan, sheet } from "./footage.ts";
+import { clipsOf, flashes, lookToGrade, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
+import { SIZES, type Built, type Clip, type ClipGrade, type Notes, type Plan, type Project, type Song, type Summary, type Video } from "../src/core/types.ts";
+import { another as askAnother, colour as askColour, plan as askPlan, revise as askRevise, watch } from "./claude.ts";
+import { colouredThumb, exists, flashRun, listMade, readClip, saveJson, scan, sheet } from "./footage.ts";
 import { cleanLink, fetchLink } from "./link.ts";
 import { study } from "./refs.ts";
-import { deliver, make, readJson, saveClip } from "./make.ts";
+import { deliver, make, makeBare, readJson, savePhoto } from "./make.ts";
 import { Stopped, UserError, pool, run } from "./run.ts";
 
 export const HOME = process.env.TRIPS ?? path.join(homedir(), "Movies", "Trip Studio");
-type Saved = Pick<Project, "name" | "brief" | "notes" | "plan" | "built"> & Partial<Pick<Project, "grades" | "tripLook" | "looks" | "origins" | "refs" | "sources" | "prior">> & { known: [string, Clip | Song][] };
+type Saved = Pick<Project, "name" | "brief" | "notes" | "plan" | "built"> & Partial<Pick<Project, "grades" | "tripLook" | "looks" | "origins" | "refs" | "sources" | "prior">> & { model?: number; known: [string, Clip | Song][] };
 type Live = Project & { known: Map<string, Clip | Song>; stop: AbortController | null; scanning: Promise<void> | null };
-const live = new Map<string, Live>();
+const live = new Map<string, Live>(), old = new Set<string>(); // old = projects from before colours belonged to videos
 
 const studio = (slug: string) => path.join(HOME, slug, ".studio");
 const save = (p: Live) => saveJson(path.join(studio(p.slug), "project.json"),
-  { name: p.name, brief: p.brief, notes: p.notes, plan: p.plan, built: p.built, grades: p.grades, tripLook: p.tripLook, looks: p.looks, origins: p.origins, refs: p.refs, sources: p.sources, prior: p.prior, known: [...p.known] } satisfies Saved);
+  { ...(!old.has(p.slug) && { model: 2 }), name: p.name, brief: p.brief, notes: p.notes, plan: p.plan, built: p.built, grades: p.grades, tripLook: p.tripLook, looks: p.looks, origins: p.origins, refs: p.refs, sources: p.sources, prior: p.prior, known: [...p.known] } satisfies Saved);
 
 const unfinished = (b: Built) => ({ state: "failed", error: b.file ? "Stopped before the new version was finished. This is the earlier one." : "Stopped before it finished." });
 
@@ -42,7 +42,9 @@ export async function open(slug: string): Promise<Live> {
   // Anything mid-build when the app closed did not finish.
   for (const b of Object.values(p.built)) if (!["done", "failed"].includes(b.state)) Object.assign(b, unfinished(b));
   live.set(slug, p);
+  if (!s.model) old.add(slug);
   await refresh(p);
+  if (!s.model) await modernise(p);
   return p;
 }
 
@@ -83,15 +85,37 @@ export async function list(): Promise<Summary[]> {
     if (!s) return null;
     const clips = s.known.map(([, c]) => c).filter((c): c is Clip => "id" in c), days = clips.flatMap((c) => c.taken ?? []).sort();
     const best = clips.toSorted((a, b) => (s.notes[b.id]?.quality ?? 0) - (s.notes[a.id]?.quality ?? 0))[0];
-    return { at: (await stat(file)).mtimeMs, s: { slug, name: s.name, clips: new Set(clips.map((c) => c.id)).size, videos: Object.values(s.built).filter((b) => b.file).length,
+    const single = new Set<string>(); // clips coloured and saved by themselves are videos too
+    for (const [f, o] of Object.entries(s.origins ?? {})) if (!o.of.startsWith("film:") && f.endsWith(".mp4") && await exists(path.join(HOME, slug, "Finished", f))) single.add(o.of);
+    return { at: (await stat(file)).mtimeMs, s: { slug, name: s.name, clips: new Set(clips.filter((c) => c.kind === "video").map((c) => c.id)).size, photos: new Set(clips.filter((c) => c.kind === "photo").map((c) => c.id)).size, videos: (s.plan?.videos.length ?? 0) + single.size,
       cover: best?.id ?? null, from: days[0] ?? null, to: days.at(-1) ?? null, working: !!live.get(slug)?.stop } satisfies Summary };
   }));
   return all.filter((x) => x !== null).sort((a, b) => b.at - a.at).map((x) => x.s);
 }
 
-/** A clip's own grade first, then the look for the whole trip. Null leaves it to the video's look. */
-const ownGrade = (p: Live, id: string): Grade | null => p.grades[id]?.grade ?? p.tripLook;
-const coloursOf = (p: Live, v: Video) => createHash("sha1").update(JSON.stringify(clipsOf(v).map((id) => ownGrade(p, id)))).digest("hex").slice(0, 12);
+/** Colours used to belong to clips, and a clip saved by itself was not a video. Now each video holds its own colours, and those clips are videos too. No file is moved. */
+async function modernise(p: Live) {
+  const own = (v: Video): Video => ({ ...v, ...tidyGrades(p.grades, v) });
+  if (p.plan) p.plan.videos = p.plan.videos.map((v) => { const next = own(v), b = p.built[v.id]; if (b?.edit && b.edit === editOf(v)) b.edit = editOf(next); return next; });
+  for (const o of Object.values(p.origins)) if (o.video) o.video = own(o.video);
+  for (const x of Object.values(p.prior)) x.video = own(x.video);
+  for (const c of p.clips.filter((c) => c.kind === "video")) {
+    const saved = Object.entries(p.origins).filter(([, o]) => o.of === c.id && o.grade).sort(([, a], [, b]) => b.n - a.n); if (!saved.length) continue;
+    const title = path.parse(saved[0][0]).name.replace(/ graded( v\d+)?( \(\d+\))?$/, "") || stemOf(c), id = freshId(p, title), plain = tidyVideo({ title, untitled: true, aspect: shapeOf(c), shots: [{ clip: c.id, start: 0, seconds: c.seconds, sound: 1 }] } as Partial<Video>, p.clips, p.songs, id); if (!plain) continue;
+    const top = saved[0][1], v = (g: ClipGrade): Video => ({ ...plain, ...tidyGrades({ [c.id]: g }, plain) }), last = v({ grade: top.grade! });
+    addFilm(p, v(p.grades[c.id] ?? { grade: top.grade! }), false); p.refs[id] = [...(p.refs[`photo:${c.id}`] ?? top.refs ?? [])];
+    p.built[id] = { state: "done", progress: 1, version: top.n, colours: coloursOf(p, last) };
+    if (JSON.stringify(p.grades[c.id]?.grade ?? top.grade) !== JSON.stringify(tidyGrade(top.grade!))) p.built[id].edit = editOf(last);
+    for (const [, o] of saved) { o.video = v({ grade: o.grade! }); o.of = `film:${id}`; }
+  }
+  old.delete(p.slug); await findFinished(p); await save(p);
+}
+
+/** A photo's own colours first, then the look for the whole trip. */
+const photoGrade = (p: Live, id: string): Grade | null => p.grades[id]?.grade ?? p.tripLook;
+/** A clip's colours in one video, then the look for the whole trip. Null leaves it to the video's look. */
+const ownGrade = (p: Live, v: Pick<Video, "grades">, id: string): Grade | null => v.grades?.[id]?.grade ?? p.tripLook;
+const coloursOf = (p: Live, v: Video) => createHash("sha1").update(JSON.stringify(clipsOf(v).map((id) => ownGrade(p, v, id)))).digest("hex").slice(0, 12);
 
 export async function setGrade(p: Live, id: string, grade: unknown, from: unknown) {
   if (!p.clips.some((c) => c.id === id)) throw new UserError("That clip is no longer in the project.");
@@ -103,7 +127,7 @@ const editOf = (v: Video) => createHash("sha1").update(JSON.stringify({ ...v, wh
 /** Saves an edit made by hand. Nothing is rendered until a new version is asked for. */
 export async function setEdit(p: Live, id: string, raw: unknown, snap: boolean, from?: unknown, round?: unknown) {
   const i = p.plan?.videos.findIndex((v) => v.id === id) ?? -1;
-  if (i < 0) throw new UserError("That film is no longer in the plan.");
+  if (i < 0) throw new UserError("That video is no longer in this trip.");
   const v = tidyVideo((raw ?? {}) as Partial<Video>, p.clips, p.songs, id, snap);
   if (!v) throw new UserError("A film needs at least one shot.");
   // An edit still on its way when Claude finished belongs to the version before.
@@ -123,17 +147,20 @@ export async function addLook(p: Live, file: string): Promise<Clip> {
   return c;
 }
 const MOST = 12;
-/** Notes what a version is modelled on: the next version of a film, or one already made. */
-export async function setRefs(p: Live, to: { film?: unknown; made?: unknown }, add: unknown, remove?: unknown) {
-  const film = p.plan?.videos.find((v) => v.id === to.film), m = to.made === undefined ? null : findMade(p, to.made), o = m && p.origins[m.file];
-  if (!film && !o) throw new UserError("That version is no longer here.");
+/** Whose references are meant: a film's next version, a photo, several photos together, or a video not started yet. */
+type To = { film?: unknown; made?: unknown; photo?: unknown; other?: unknown };
+const looksOf = (p: Live, key: string) => (p.refs[key] ?? []).flatMap((x) => p.looks.find((c) => c.id === x) ?? []);
+/** Notes what something is modelled on. */
+export async function setRefs(p: Live, to: To, add: unknown, remove?: unknown) {
+  const key = p.plan?.videos.find((v) => v.id === to.film)?.id ?? (p.clips.some((c) => c.id === to.photo) ? `photo:${to.photo}` : to.other === "new" || to.other === "photos" ? to.other : ""), m = to.made === undefined ? null : findMade(p, to.made), o = m && p.origins[m.file];
+  if (!key && !o) throw new UserError("That version is no longer here.");
   if (add !== undefined && !p.looks.some((c) => c.id === add)) throw new UserError("That reference is no longer in the project.");
-  const had = (o ? o.refs : p.refs[film!.id]) ?? [], next = [...new Set([...had, ...(add === undefined ? [] : [add as string])])].filter((id) => id !== remove);
+  const had = (o ? o.refs : p.refs[key]) ?? [], next = [...new Set([...had, ...(add === undefined ? [] : [add as string])])].filter((id) => id !== remove);
   if (next.length > MOST) throw new UserError(`A version can have up to ${MOST} references.`);
-  if (o) { o.refs = next; p.finished = p.finished.map((x) => (x.id === m!.id ? { ...x, refs: next } : x)); } else p.refs[film!.id] = next;
+  if (o) { o.refs = next; p.finished = p.finished.map((x) => (x.id === m!.id ? { ...x, refs: next } : x)); } else p.refs[key] = next;
   await save(p);
 }
-export async function addLink(p: Live, to: { film?: unknown; made?: unknown }, link: string) {
+export async function addLink(p: Live, to: To, link: string) {
   await setRefs(p, to, undefined); // fails early, before the download, if the version is gone
   const known = Object.entries(p.sources).find(([id, s]) => s.link === cleanLink(link) && p.looks.some((c) => c.id === id))?.[0];
   if (known) return setRefs(p, to, known);
@@ -143,18 +170,20 @@ export async function addLink(p: Live, to: { film?: unknown; made?: unknown }, l
 }
 export const findClip = (p: Live, id: string) => p.clips.find((c) => c.id === id) ?? p.looks.find((c) => c.id === id);
 
-export function exportClip(p: Live, id: string) {
-  const c = p.clips.find((x) => x.id === id), grade = ownGrade(p, id);
-  if (!c) throw new UserError("That clip is no longer in the project.");
-  if (!grade) throw new UserError("Change this clip's colours first.");
-  const versions = p.finished.filter((m) => m.of === id), n = nextVersion(p, id), key = JSON.stringify(tidyGrade(grade));
-  const twin = versions.find((m) => m.grade && JSON.stringify(tidyGrade(m.grade)) === key);
-  if (twin) throw new UserError(`These colours are already saved as version ${twin.n}.`);
+const savedAs = (p: Live, id: string, grade: Grade) => { const key = JSON.stringify(tidyGrade(grade)); return p.finished.find((m) => m.of === id && m.grade && JSON.stringify(tidyGrade(m.grade)) === key); };
+/** Saves full-size copies of photos in their colours. Anything already saved with the same colours is left out. */
+export function exportClips(p: Live, ids: unknown) {
+  const all = (Array.isArray(ids) ? ids : []).flatMap((id) => { const c = p.clips.find((x) => x.id === id), grade = c?.kind === "photo" && photoGrade(p, c.id); return c && grade ? [{ c, grade }] : []; });
+  if (!all.length) throw new UserError("Change the colours first.");
+  const todo = all.filter(({ c, grade }) => !savedAs(p, c.id, grade));
+  if (!todo.length) throw new UserError(all.length > 1 ? "These are all saved already." : `These colours are already saved as version ${savedAs(p, all[0].c.id, all[0].grade)!.n}.`);
   p.saved = null;
   start(p, async (signal) => {
-    p.work = { step: "saving", done: 0, total: 1 };
-    p.saved = await saveClip(c, grade, n, p.folder, studio(p.slug), signal, (done) => { p.work = { step: "saving", done, total: 1 }; });
-    p.origins[path.join("Graded clips", p.saved)] = { of: id, n, grade };
+    for (const [i, { c, grade }] of todo.entries()) {
+      p.work = { step: "saving", done: i, total: todo.length };
+      const n = nextVersion(p, c.id), file = await savePhoto(c, grade, n, p.folder, studio(p.slug), signal);
+      p.origins[path.join("Graded clips", file)] = { of: c.id, n, grade, refs: [...(p.refs[`photo:${c.id}`] ?? [])] }; p.saved = file; await save(p);
+    }
   });
 }
 
@@ -213,11 +242,12 @@ async function makeAll(p: Live, videos: Video[], signal: AbortSignal) {
   for (const v of videos) {
     const b: Built = p.built[v.id], colours = coloursOf(p, v);
     try {
-      const out = await make(v, p.clips, p.folder, studio(p.slug), (id) => ownGrade(p, id), signal, (state, progress) => Object.assign(b, { state, progress }));
+      const report = (state: Built["state"], progress: number) => { Object.assign(b, { state, progress }); }, one = ownGrade(p, v, v.shots[0].clip);
+      const plain = await makeBare(v, p.clips, p.folder, studio(p.slug), one, signal, report), out = plain ?? await make(v, p.clips, p.folder, studio(p.slug), (id) => ownGrade(p, v, id), signal, report);
       const of = `film:${v.id}`, n = Math.max(b.version ?? 0, nextVersion(p, of) - 1) + 1;
       if (b.file) await shelve(p, b.file, of, b.version ?? 1); // the version being replaced is kept
       const file = await deliver(out, p.folder, v);
-      p.origins[path.join("Films", file)] = { of, n, video: v, refs: [...(p.refs[v.id] ?? [])] };
+      p.origins[path.join("Films", file)] = { of, n, video: v, refs: [...(p.refs[v.id] ?? [])], ...(plain && { grade: one ?? lookToGrade(v.look) }) };
       Object.assign(b, { state: "done", progress: 1, file, colours, edit: editOf(v), version: n });
       await findFinished(p);
     } catch (e) {
@@ -230,20 +260,102 @@ async function makeAll(p: Live, videos: Video[], signal: AbortSignal) {
   }
 }
 
+/** A film id nothing has used, not even a film that was removed. */
+function freshId(p: Live, title: string) {
+  const used = new Set([...(p.plan?.videos ?? []).map((v) => v.id), ...Object.values(p.origins).flatMap((o) => (o.of.startsWith("film:") ? [o.of.slice(5)] : []))]), base = slugify(title) || "video";
+  let id = base; for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+/** Clips that were coloured before they joined a video bring those colours along. */
+const withColours = (p: Live, v: Video, before?: Video): Video => { const { grades, ...rest } = v, had = new Set(before ? clipsOf(before) : []); return { ...rest, ...tidyGrades({ ...Object.fromEntries(Object.entries(p.grades).filter(([id]) => !had.has(id))), ...before?.grades, ...grades }, v) }; };
+function addFilm(p: Live, v: Video, first = true) { const all = p.plan?.videos ?? []; p.plan = { summary: p.plan?.summary ?? "", videos: first ? [v, ...all] : [...all, v] }; }
+const filmOf = (p: Live, id: unknown) => { const v = p.plan?.videos.find((x) => x.id === id); if (!v) throw new UserError("That video is no longer in this trip."); return v; };
+
+/** Claude proposes videos for the trip. They join the ones already there, which are never touched. */
 export function direct(p: Live, brief: string, build: boolean) {
   if (!p.clips.length) throw new UserError("Add some footage first.");
   p.brief = brief.trim().slice(0, 1000);
   start(p, async (signal) => {
     await watchAll(p, signal);
     p.work = { step: "planning", done: 0, total: 1 };
-    const next = tidyPlan(await askPlan(p, studio(p.slug), signal), p.clips, p.songs);
-    // Finished videos from an earlier plan stay in the folder under their own names.
-    await keepOld(p);
-    p.plan = next; p.built = {}; p.refs = {}; p.prior = {};
+    const next = tidyPlan(await askPlan(p, studio(p.slug), signal), p.clips, p.songs), made: Video[] = [];
+    if (!p.plan) p.plan = { summary: next.summary, videos: [] };
+    for (const v of next.videos) { const film = withColours(p, { ...v, id: freshId(p, v.title) }); addFilm(p, film, false); made.push(film); }
     await save(p);
-    if (build) await makeAll(p, next.videos, signal);
+    if (build) await makeAll(p, made, signal);
   });
 }
+
+const stemOf = (c: Clip) => path.parse(c.file).name;
+/** Starts one more video. Claude edits it from a wish and any references, or it opens with one shot to build on by hand. */
+export async function newVideo(p: Live, o: { wish: string; aspect: string; byHand: boolean; clip?: unknown }) {
+  if (!p.clips.length) throw new UserError("Add some footage first.");
+  const aspect = (Object.hasOwn(SIZES, o.aspect) ? o.aspect : "") as Video["aspect"] | "", wish = o.wish.trim().slice(0, 1000), refs = looksOf(p, "new");
+  const one = p.clips.find((c) => c.id === o.clip);
+  const keep = async (raw: Video) => { const v = withColours(p, raw); addFilm(p, v); if (one) { p.refs[v.id] = [...(p.refs[`photo:${one.id}`] ?? [])]; return save(p); } p.refs[v.id] = p.refs.new ?? []; delete p.refs.new; await save(p); };
+  if (o.byHand) {
+    const c = one ?? p.clips.filter((x) => !p.notes[x.id]?.skip).toSorted((a, b) => (p.notes[b.id]?.quality ?? 0) - (p.notes[a.id]?.quality ?? 0))[0] ?? p.clips[0];
+    const title = one ? stemOf(one) : "Untitled video", v = tidyVideo({ title, untitled: true, aspect: aspect || (one ? shapeOf(one) : "9:16"), shots: [{ clip: c.id, start: one ? 0 : p.notes[c.id]?.moments[0]?.start ?? 0, seconds: one && c.kind === "video" ? Math.max(0.5, c.seconds - 0.1) : 2.5, sound: !c.audio ? 0 : one ? 1 : 0.8 }] } as Partial<Video>, p.clips, p.songs, freshId(p, title));
+    if (!v) throw new UserError("None of your footage could be opened.");
+    return keep(v);
+  }
+  start(p, async (signal) => {
+    await watchAll(p, signal);
+    p.work = { step: "planning", done: 0, total: 1 };
+    const seen: string[] = []; for (const c of refs) seen.push(await study(p.folder, studio(p.slug), c, signal));
+    const raw = await askAnother(p, wish, aspect, studio(p.slug), signal, seen), v = tidyVideo({ ...raw, ...(aspect && { aspect }) }, p.clips, p.songs, freshId(p, String(raw.title ?? "")));
+    if (!v) throw new UserError("Claude's edit could not be built. Try wording it differently.");
+    await keep(v);
+  });
+}
+export async function copyVideo(p: Live, id: unknown) {
+  const v = filmOf(p, id), title = `${v.title.slice(0, 34)} copy`, next = { ...structuredClone(v), title, id: freshId(p, title) };
+  addFilm(p, next); p.refs[next.id] = [...(p.refs[v.id] ?? [])]; await save(p);
+}
+/** Takes a video out of the trip. Versions already made are kept, and can bring it back. */
+export async function dropVideo(p: Live, id: unknown) {
+  if (p.stop) throw new UserError("Wait until the current work has finished, or stop it first.");
+  const v = filmOf(p, id); p.plan!.videos = p.plan!.videos.filter((x) => x !== v);
+  delete p.built[v.id]; delete p.refs[v.id]; delete p.prior[v.id]; await save(p);
+}
+/** Brings back a removed video from one of its finished versions. */
+export async function revive(p: Live, made: unknown) {
+  const m = findMade(p, made), id = m.of?.startsWith("film:") ? m.of.slice(5) : "";
+  if (!id || !m.video) throw new UserError("This file does not hold an edit that can be opened.");
+  if (p.plan?.videos.some((v) => v.id === id)) return;
+  const v = tidyVideo(m.video, p.clips, p.songs, id, false); if (!v) throw new UserError("The clips this video used are no longer in the folder.");
+  const top = p.finished.filter((x) => x.of === m.of).toSorted((a, b) => b.n! - a.n!)[0];
+  addFilm(p, v); p.refs[id] = [...(m.refs ?? [])];
+  p.built[id] = { state: "done", progress: 1, version: top.n, colours: coloursOf(p, v), ...(top.group === "film" && { file: path.basename(top.file) }), ...(top.video && { edit: editOf(top.video) }) }; await save(p);
+}
+
+/** Claude colours one or more pictures from words, references, or both. */
+export function colourFor(p: Live, ids: unknown, wish: string, film?: unknown) {
+  const video = film === undefined ? undefined : filmOf(p, film), clips = (Array.isArray(ids) ? ids : []).slice(0, 120).flatMap((id) => p.clips.find((c) => c.id === id) ?? []), refs = video ? looksOf(p, video.id) : clips.length === 1 ? looksOf(p, `photo:${clips[0].id}`) : looksOf(p, "photos");
+  if (!clips.length) throw new UserError("Choose a photo or clip first.");
+  if (!wish.trim() && !refs.length) throw new UserError("Say what you would like, or add a reference.");
+  start(p, async (signal) => {
+    p.work = { step: "colouring", done: 0, total: clips.length };
+    const dir = studio(p.slug), seen: string[] = [], pictures = [];
+    for (const c of refs) seen.push(await study(p.folder, dir, c, signal));
+    for (const c of clips) { const own = (video ?? p).grades?.[c.id]?.grade; pictures.push({ id: c.id, look: c.kind === "photo" && clips.length <= 8 ? await study(p.folder, dir, c, signal) : `sheets/${c.id}.jpg`, what: p.notes[c.id]?.what ?? c.kind, now: own ? tidyGrade(own) : null }); }
+    // A few at a time, so each picture is really looked at.
+    for (let i = 0; i < pictures.length; i += 20) {
+      const some = pictures.slice(i, i + 20), wanted = new Set(some.map((x) => x.id));
+      const got = (await askColour(some, wish.trim().slice(0, 600), seen, dir, signal)).pictures.filter((x) => wanted.has(x.id));
+      if (!got.length) throw new UserError("Claude did not return any colours. Try again.");
+      const fresh = Object.fromEntries(got.map((x) => [x.id, { grade: tidyGrade(x) }]));
+      if (video) { const v = filmOf(p, video.id); p.plan!.videos = p.plan!.videos.map((x) => (x === v ? { ...v, ...tidyGrades({ ...v.grades, ...fresh }, v) } : x)); p.prior[v.id] = { video: v, n: (p.prior[v.id]?.n ?? 0) + 1 }; } else Object.assign(p.grades, fresh);
+      p.work = { step: "colouring", done: Math.min(pictures.length, i + 20), total: pictures.length }; await save(p);
+    }
+  });
+}
+/** Sets several clips' colours at once. Null clears them. */
+export async function setGrades(p: Live, all: unknown) {
+  for (const [id, g] of Object.entries((all ?? {}) as Record<string, { grade?: unknown; from?: unknown } | null>)) if (p.clips.some((c) => c.id === id)) { if (g?.grade) p.grades[id] = { grade: tidyGrade(g.grade), ...(typeof g.from === "string" && { from: g.from }) }; else delete p.grades[id]; }
+  await save(p);
+}
+export const thumbOf = (p: Live, c: Clip) => { const g = photoGrade(p, c.id); return g && colouredThumb(p.folder, studio(p.slug), c, toCube(tidyGrade(g), c.id)); };
 
 /** Moves a film aside before a newer version takes its place. */
 async function shelve(p: Live, file: string, of: string, n: number) {
@@ -255,20 +367,6 @@ async function shelve(p: Live, file: string, of: string, n: number) {
   await rename(path.join(films, file), path.join(films, to));
   p.origins[path.join("Films", to)] = p.origins[path.join("Films", file)] ?? { of, n };
   delete p.origins[path.join("Films", file)];
-}
-
-async function keepOld(p: Live) {
-  const dir = path.join(p.folder, "Finished", "Films"), files = Object.values(p.built).flatMap((b) => b.file ?? []);
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-"), into = path.join(dir, `Earlier ${stamp}`);
-  // A new plan may reuse a name, so versions of the old plan's films stay grouped apart.
-  for (const o of Object.values(p.origins)) if (o.of.startsWith("film:")) o.of = `${stamp}:${o.of.slice(5)}`;
-  if (!files.length) return;
-  await mkdir(into, { recursive: true });
-  for (const f of files) await rename(path.join(dir, f), path.join(into, f)).then(() => {
-    const from = path.join("Films", f), o = p.origins[from];
-    delete p.origins[from];
-    if (o) p.origins[path.join("Films", path.basename(into), f)] = o;
-  }, () => {});
 }
 
 export function build(p: Live, id: string | null) {
@@ -289,29 +387,30 @@ export async function goBack(p: Live, id: string) {
 export function runCopy(p: Live, raw: string) {
   const o = JSON.parse(raw), v = tidyVideo({ title: "run", look: o.look, shots: [{ ...o, transition: "cut" }] }, p.clips, [], "run", false), s = v?.shots[0], [w, h] = [o.w, o.h].map((x) => Math.max(16, Math.min(1280, Math.round(Number(x) / 2) * 2 || 0)));
   if (!s?.run) throw new UserError("That sequence is empty.");
+  const film = p.plan?.videos.find((x) => x.id === o.film);
   const byId = new Map(p.clips.map((c) => [c.id, c]));
-  return flashRun(p.folder, studio(p.slug), { list: flashes(s).map(({ piece, from, to }) => ({ ...piece, clip: byId.get(piece.clip)!, frames: to - from })), zoom: s.zoom, box: [w, h], cube: (id) => toCube(ownGrade(p, id) ?? lookToGrade(v!.look), id) });
+  return flashRun(p.folder, studio(p.slug), { list: flashes(s).map(({ piece, from, to }) => ({ ...piece, clip: byId.get(piece.clip)!, frames: to - from })), zoom: s.zoom, box: [w, h], cube: (id) => toCube(ownGrade(p, film ?? {}, id) ?? lookToGrade(v!.look), id) });
 }
 
 const LIKE = "Rebuild this film to follow its references as closely as this footage allows: same structure, pace, frame shape, title treatment and sounds. Change length, shots, layers, texts and look freely.";
-/** Has Claude redo a film. With `like`, it follows the references and stops at the edit, so it can be looked over first. */
-export function change(p: Live, id: string, note: string, like = false) {
+/** Has Claude redo a film. With `draft` it stops at the edit, so it can be looked over first. Without words it follows the references. */
+export function change(p: Live, id: string, note: string, draft = false) {
   const v = p.plan?.videos.find((x) => x.id === id);
   if (!v) throw new UserError("That video is no longer in the plan.");
   const refs = (p.refs[id] ?? []).flatMap((x) => p.looks.find((c) => c.id === x) ?? []);
-  if (like && !refs.length) throw new UserError("Add a reference to this version first.");
-  if (!like && !note.trim()) throw new UserError("Say what you would like changed.");
+  const like = !note.trim();
+  if (like && !refs.length) throw new UserError("Say what you would like, or add a reference.");
   start(p, async (signal) => {
     p.work = { step: "planning", done: 0, total: 1 };
     const seen: string[] = [];
     for (const c of refs) seen.push(await study(p.folder, studio(p.slug), c, signal));
-    const wish = like ? `${LIKE} ${note.trim().slice(0, 1000)}` : note.trim().slice(0, 1000), base = p.plan!.videos.find((x) => x.id === id) ?? v;
-    const next = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id);
+    const wish = like ? LIKE : note.trim().slice(0, 1000), base = p.plan!.videos.find((x) => x.id === id) ?? v;
+    const raw = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id), next = raw && withColours(p, raw, p.plan!.videos.find((x) => x.id === id) ?? base);
     if (!next) throw new UserError("Claude's change could not be built. Try wording it differently.");
     p.prior[id] = { video: p.plan!.videos.find((x) => x.id === id) ?? base, n: (p.prior[id]?.n ?? 0) + 1 };
     p.plan!.videos = p.plan!.videos.map((x) => (x.id === id ? next : x));
     await save(p);
-    if (like) return;
+    if (draft) return;
     await makeAll(p, [next], signal);
   });
 }

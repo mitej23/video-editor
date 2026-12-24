@@ -8,7 +8,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createServer } from "vite";
 import { exists, kindOf, posterPath, proxy, sample, strip, wave } from "./footage.ts";
-import { HOME, addLook, exportClip, findClip, findMade, trashMade, addLink, setRefs, goBack, runCopy, setEdit, setGrade, setTripLook, build, change, create, direct, halt, list, open, publicView, refresh } from "./projects.ts";
+import { HOME, addLook, exportClips, newVideo, copyVideo, dropVideo, revive, colourFor, setGrades, thumbOf, findClip, findMade, trashMade, addLink, setRefs, goBack, runCopy, setEdit, setGrade, setTripLook, build, change, create, direct, halt, list, open, publicView, refresh } from "./projects.ts";
 import { UserError } from "./run.ts";
 
 const PORT = Number(process.env.PORT ?? 4800), ROOT = path.resolve(import.meta.dirname, "..");
@@ -28,7 +28,13 @@ const act = (name: string, work: (p: Awaited<ReturnType<typeof open>>, body: any
 act("refresh", refresh);
 act("direct", (p, b) => direct(p, String(b.brief ?? ""), b.build === true));
 act("build", (p, b) => build(p, b.id ? String(b.id) : null));
-act("change", (p, b) => change(p, String(b.id), String(b.note ?? ""), b.like === true));
+act("change", (p, b) => change(p, String(b.id), String(b.note ?? ""), b.draft === true));
+act("newvideo", (p, b) => newVideo(p, { wish: String(b.wish ?? ""), aspect: String(b.aspect ?? ""), byHand: b.byHand === true, clip: b.clip }));
+act("copyvideo", (p, b) => copyVideo(p, b.id));
+act("dropvideo", (p, b) => dropVideo(p, b.id));
+act("revive", (p, b) => revive(p, b.made));
+act("askcolour", (p, b) => colourFor(p, b.ids, String(b.wish ?? ""), b.film));
+act("grades", (p, b) => setGrades(p, b.grades));
 act("stop", halt);
 act("edit", (p, b) => setEdit(p, String(b.id), b.video, b.snap === true, b.from, b.round));
 act("goback", (p, b) => goBack(p, String(b.id)));
@@ -36,7 +42,7 @@ act("refs", (p, b) => setRefs(p, b, b.add, b.remove));
 act("reflink", (p, b) => addLink(p, b, String(b.link ?? "")));
 act("grade", (p, b) => setGrade(p, String(b.id), b.grade ?? null, b.from));
 act("triplook", (p, b) => setTripLook(p, b.grade ?? null));
-act("saveclip", (p, b) => exportClip(p, String(b.id)));
+act("saveclips", (p, b) => exportClips(p, b.ids));
 act("trash", (p, b) => trashMade(p, b.id));
 act("reveal", async (p, b) => {
   const dir = path.join(p.folder, b.finished ? "Finished" : "Footage");
@@ -60,6 +66,11 @@ app.put("/api/projects/:slug/files", async (req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/files/:slug/look/:id", async (req, res) => {
+  const p = await open(req.params.slug), c = p.clips.find((x) => x.id === req.params.id), f = c && await thumbOf(p, c);
+  if (!f) return res.redirect(`/files/${req.params.slug}/thumb/${encodeURIComponent(req.params.id)}`);
+  res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
+});
 app.get("/files/:slug/thumb/:id", async (req, res) => {
   const p = await open(req.params.slug);
   if (!/^[0-9a-f]{8}$/.test(req.params.id)) return void res.status(404).end();

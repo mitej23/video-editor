@@ -32,16 +32,17 @@ const Film = memo(function Film({ slug, clip, start, seconds, speed, wide, tall,
 
 type Drag = { kind: "move" | "left" | "right"; key: number; x: number; from: Row; moved: boolean; to: number };
 type Lift = { kind: "move" | "left" | "right"; x: number; y: number; from: LayerRow; moved: boolean };
-export function Track({ v, p, clips, places, head, picked, over, ready, muted, tools, menu, lane, noises, onPick, onMove, onTrim, onGrab, onToggle, onFull, onMute, onLayer, onLayerChange, onDropClip, onMusic }: {
-  v: Omit<Video, "shots" | "texts" | "layers"> & { shots: Row[]; texts: TextRow[]; layers: LayerRow[] }; p: View; clips: Map<string, Clip>; places: ReturnType<typeof layout>; head: Playhead; picked: number; over: number; ready: Set<string>; muted: boolean; tools: ReactNode; menu: ReactNode;
+export function Track({ zoom0, onZoom, v, p, clips, places, head, picked, over, ready, muted, tools, menu, lane, noises, onPick, onMove, onTrim, onGrab, onToggle, onFull, onMute, onLayer, onLayerChange, onDropClip, onMusic }: {
+  zoom0: number; onZoom: (zoom: number) => void; v: Omit<Video, "shots" | "texts" | "layers"> & { shots: Row[]; texts: TextRow[]; layers: LayerRow[] }; p: View; clips: Map<string, Clip>; places: ReturnType<typeof layout>; head: Playhead; picked: number; over: number; ready: Set<string>; muted: boolean; tools: ReactNode; menu: ReactNode;
   lane: (pps: number, total: number, spots: number[]) => ReactNode; noises: ((pps: number, total: number, spots: number[]) => ReactNode) | null; onPick: (i: number) => void; onMove: (from: number, to: number) => void; onTrim: (key: number, patch: Partial<Shot>) => void; onGrab: () => void; onToggle: () => void; onFull: () => void; onMute: () => void;
   onLayer: (l: LayerRow) => void; onLayerChange: (key: number, patch: Partial<Layer>) => void; onDropClip: (id: string, to: { index: number } | { at: number; track: number }) => void; onMusic: () => void }) {
-  const box = useRef<HTMLDivElement>(null), main = useRef<HTMLDivElement>(null), [width, setWidth] = useState(800), [zoom, setZoom] = useState(1), [drag, setDrag] = useState<Drag | null>(null), [lift, setLift] = useState<Lift | null>(null);
+  const box = useRef<HTMLDivElement>(null), main = useRef<HTMLDivElement>(null), [width, setWidth] = useState(800), [zoom, setZoom] = useState(zoom0), [drag, setDrag] = useState<Drag | null>(null), [lift, setLift] = useState<Lift | null>(null);
   const [tall, setTall] = useState(() => remembered("trip.timeline", 74)), [ghost, setGhost] = useState<{ index: number } | { at: number; track: number } | null>(null), [loop, setLoop] = useState(head.loop);
   const total = lengthOf(v.shots), playing = usePlaying(head), top = Math.max(-1, ...v.layers.map((l) => l.track)), small = Math.max(22, Math.round(tall * (top < 2 ? 0.68 : top < 4 ? 0.48 : 0.34))); // many rows are drawn slimmer, so the main row stays in view
   const fit = useRef(1); if (!drag) fit.current = Math.max(1, width - X0 - 20) / total; // the scale holds still while an edge is dragged
   const max = Math.max(2, 260 / fit.current), scale = Math.min(zoom, max), pps = fit.current * scale;
   useEffect(() => { const o = new ResizeObserver(([e]) => setWidth(e.contentRect.width)); o.observe(box.current!); return () => o.disconnect(); }, []);
+  useEffect(() => { onZoom(zoom); }, [zoom]);
   useEffect(() => { localStorage.setItem("trip.timeline", String(tall)); }, [tall]);
 
   // Zooming keeps one moment still: the one under the pointer, or the playhead.

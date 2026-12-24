@@ -1,8 +1,8 @@
 // Claude proposes; this file makes sure what gets built is always possible.
 import { COLOURS, EFFECTS, ENTRANCES, EXITS, TRACKS, TEXTS, TRANSITIONS } from "./catalogue.ts";
-import { NEUTRAL, clamp, type Grade } from "./grade.ts";
+import { NEUTRAL, clamp, tidyGrade, type Grade } from "./grade.ts";
 import { SOUNDS } from "./sounds.ts";
-import { SIZES, STYLES, type Clip, type Layer, type Look, type Notes, type Piece, type Plan, type Shot, type Sound, type Song, type Text, type Video } from "./types.ts";
+import { SIZES, STYLES, type Clip, type ClipGrade, type Layer, type Look, type Notes, type Piece, type Plan, type Shot, type Sound, type Song, type Text, type Video } from "./types.ts";
 
 const num = (v: unknown, lo: number, hi: number, fallback: number) => (Number.isFinite(v) ? clamp(v as number, lo, hi) : fallback);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -34,6 +34,15 @@ export function flashes(s: Pick<Shot, "run" | "each" | "seconds">): { piece: Pie
   return out;
 }
 /** Every clip a film needs, once. */
+/** One clip and nothing else: no words, layers, music or movement. It is saved at the size it was filmed, and does not fade out. */
+export const bare = (v: Omit<Video, "id">) => { const s = v.shots[0]; return v.shots.length === 1 && !!v.untitled && !v.subtitle && !v.ending && !v.music && !v.bars && !v.texts.length && !v.layers.length && !v.sounds.length && !s.run && !s.caption && s.speed === 1 && s.zoom === 1 && s.move === "none" && s.effect === "none"; };
+/** The shape closest to a picture's own. */
+export const shapeOf = (c: Pick<Clip, "width" | "height">) => (Object.keys(SIZES) as (keyof typeof SIZES)[]).toSorted((a, b) => { const off = (k: keyof typeof SIZES) => Math.abs(Math.log(SIZES[k][0] / SIZES[k][1] / (c.width / c.height))); return off(a) - off(b); })[0];
+/** Keeps the colours of clips the video uses, in the order they appear. */
+export function tidyGrades(raw: unknown, v: Pick<Video, "shots" | "layers">): Pick<Video, "grades"> {
+  const all = (raw ?? {}) as Record<string, ClipGrade | undefined>, own = clipsOf(v).flatMap((id) => (Object.hasOwn(all, id) && all[id]?.grade ? [[id, { grade: tidyGrade(all[id].grade), ...(typeof all[id].from === "string" && { from: all[id].from }) }] as const] : []));
+  return own.length ? { grades: Object.fromEntries(own) } : {};
+}
 export const clipsOf = (v: Pick<Video, "shots" | "layers">) => [...new Set([...v.shots, ...v.layers].flatMap((s) => (s.run ? s.run.map((x) => x.clip) : [s.clip])))];
 /** The size of the picture itself, inside any black bars. */
 export const pictureSize = (v: Pick<Video, "aspect" | "bars">): [number, number] => { const [w, h] = SIZES[v.aspect]; return v.bars && w < h ? [w, Math.round((w * 9) / 32) * 2] : [w, h]; };
@@ -72,7 +81,7 @@ function tidyShot(raw: Partial<Shot>, clips: Map<string, Clip>): Shot | null {
   const usable = photo ? 10 : clip.seconds - 0.05;
   const start = photo ? 0 : num(raw.start, 0, Math.max(0, usable - MIN_SHOT * speed), 0);
   // Rounded so that tidying a shot twice changes nothing.
-  const seconds = Math.min(frame(num(raw.seconds, MIN_SHOT, 20, 2)), Math.floor(((usable - start) / speed) * FPS + 1e-6) / FPS);
+  const seconds = Math.min(frame(num(raw.seconds, MIN_SHOT, 120, 2)), Math.floor(((usable - start) / speed) * FPS + 1e-6) / FPS);
   if (seconds < MIN_SHOT - 0.02) return null;
   return {
     clip: clip.id, start, seconds, speed, focusX: num(raw.focusX, 0, 1, 0.5), focusY: num(raw.focusY, 0, 1, 0.5),
@@ -142,7 +151,7 @@ export function tidyVideo(raw: Partial<Video>, clips: Clip[], songs: Song[], id:
   video.texts = (Array.isArray(raw.texts) ? raw.texts : []).slice(0, 40).map((t) => tidyText(t ?? {}, total)).filter((t) => t !== null);
   video.layers = tidyLayers(raw.layers, byId, total);
   video.sounds = tidySounds(raw.sounds, total);
-  return video;
+  return { ...video, ...tidyGrades(raw.grades, video) };
 }
 
 export function tidyPlan(raw: Partial<Plan>, clips: Clip[], songs: Song[]): Plan {

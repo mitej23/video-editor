@@ -1,4 +1,4 @@
-import { layout, lengthOf, pictureSize } from "./plan.ts";
+import { bare, layout, lengthOf, pictureSize } from "./plan.ts";
 import { OVERLAY_CSS, WIDE, arriving, entering, leaving, settles, drawEffect, drawText, esc } from "./overlay.ts";
 import { SIZES, type Video } from "./types.ts";
 
@@ -92,7 +92,7 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = []): string {
     for (const w of d.tweens) tl.push(`tl.fromTo(${JSON.stringify(w.sel)},${JSON.stringify(w.from)},${JSON.stringify({ ...w.to, duration: w.seconds, ease: w.ease, ...(w.stagger && { stagger: w.stagger }) })},${(t.start + w.at).toFixed(4)});`);
   });
   if (v.music) body.push(`<audio id="music" src="assets/music.m4a" data-start="0" data-duration="${total.toFixed(4)}" data-track-index="4" data-volume="0.85" data-fade-out="1.5"></audio>`);
-  tl.push(`tl.fromTo("#black",{opacity:0},{opacity:1,duration:0.6,ease:"none"},${Math.max(0, total - 0.6).toFixed(4)});`);
+  if (!bare(v)) tl.push(`tl.fromTo("#black",{opacity:0},{opacity:1,duration:0.6,ease:"none"},${Math.max(0, total - 0.6).toFixed(4)});`);
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(v.title)}</title>
