@@ -72,4 +72,4 @@ export type Guide = { summary: string; recipe: string[]; setup: string[]; look: 
 export type Made = { id: string; file: string; name: string; group: "film" | "clip" | "earlier"; kind: "video" | "photo"; seconds: number; width: number; height: number; bytes: number; made: number } & Partial<Origin>;
 /** Which video a file is a version of: a clip id, or "film:" and the planned video. */
 export type Origin = { of: string; n: number; grade?: Grade; video?: Video; refs?: string[] }; // what it was made from, so it can be opened again. A film may since have been removed
-export type Summary = { slug: string; name: string; clips: number; photos: number; videos: number; cover: string | null; from: string | null; to: string | null; working: boolean; planned: boolean };
+export type Summary = { slug: string; name: string; clips: number; photos: number; videos: number; cover: string | null; from: string | null; to: string | null; working: boolean; planned: boolean; shots: { got: number; all: number } | null; films: { id: string; title: string; seconds: number; made: boolean }[] };

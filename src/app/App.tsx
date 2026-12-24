@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Progress as Meter } from "@/components/ui/progress";
 import { api, clock, nameOf, request } from "./api.ts";
 import { Picture } from "./Picture.tsx";
-import { Backups, Lost } from "./Backups.tsx";
+import { Backups } from "./Backups.tsx";
+import { dates, plural } from "./dates.ts";
+import { Home } from "./Home.tsx";
 import { useDownloads } from "./Download.tsx";
 import { Plan } from "./Plan.tsx";
 import { Photos } from "./Photos.tsx";
@@ -19,14 +21,6 @@ import { Watch } from "./Watch.tsx";
 import { Act, Choice, Files, Nothing } from "./kit.tsx";
 import { carry } from "./Track.tsx";
 import type { Summary } from "../core/types.ts";
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-function dates(from: string | null, to: string | null) {
-  if (!from || !to) return "";
-  const f = (s: string, o: Intl.DateTimeFormatOptions) => new Date(`${s.slice(0, 10)}T12:00`).toLocaleDateString("en-GB", o);
-  const full = { day: "numeric", month: "short", year: "numeric" } as const;
-  return from.slice(0, 10) === to.slice(0, 10) ? f(to, full) : `${f(from, from.slice(0, 7) === to.slice(0, 7) ? { day: "numeric" } : from.slice(0, 4) === to.slice(0, 4) ? { day: "numeric", month: "short" } : full)} – ${f(to, full)}`;
-}
 
 const MEDIA = "video/*,image/*,audio/*,.heic,.mkv";
 const Trouble = ({ text, onClose }: { text: string; onClose?: () => void }) => <Alert variant="destructive"><AlertDescription>{text}</AlertDescription>{onClose && <AlertAction><Act label="Dismiss" size="icon-xs" onClick={onClose}><X /></Act></AlertAction>}</Alert>;
@@ -40,38 +34,6 @@ export function App() {
   useEffect(() => { const go = () => setRoute(read()); addEventListener("hashchange", go); return () => removeEventListener("hashchange", go); }, []);
   const [slug, tab, id] = route.split("/");
   return slug ? <ProjectPage key={slug} slug={slug} tab={TABS.find((t) => t === tab) ?? "videos"} clipId={id ?? ""} /> : <Home />;
-}
-
-function Home() {
-  const [projects, setProjects] = useState<Summary[] | null>(null);
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => { api<Summary[]>("").then(setProjects, (e) => setError(e.message)); }, []);
-  useEffect(() => { document.title = "Trip Studio"; }, []);
-  const create = async (e: FormEvent) => {
-    e.preventDefault(); setError("");
-    try { location.hash = `/${(await api<{ slug: string }>("", { name })).slug}`; } catch (x) { setError((x as Error).message); }
-  };
-  return (
-    <div className="home">
-      <h1>Trip Studio</h1>
-      <form onSubmit={create}>
-        <label htmlFor="name">Which trip is this?</label>
-        <div><Input id="name" className="h-11 text-base md:text-base" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" autoFocus />
-          <Act type="submit" variant="default" className="h-11 px-4" disabled={!name.trim()}><Plus aria-hidden />New project</Act></div>
-      </form>
-      {error && <Trouble text={error} />}
-      {projects?.length === 0 && <p className="dim">Make one project for each destination. Before you go, plan what to film from reels you like. When you are back, put everything you shot inside and make videos and photos from it.</p>}
-      <ul className="projects">{projects?.map((p) => (
-        <li key={p.slug}><a href={`#/${p.slug}${p.planned && !p.clips && !p.photos ? "/plan" : ""}`}>
-          <span className="cover">{p.cover ? <img src={`/files/${p.slug}/thumb/${p.cover}`} alt="" /> : <FilmSlate aria-hidden />}</span>
-          <strong>{p.name}</strong>
-          <span className="dim">{[dates(p.from, p.to), p.clips ? plural(p.clips, "clip") : "", p.photos ? plural(p.photos, "photo") : "", p.working ? "working now" : p.planned && !p.clips && !p.photos ? "planned" : p.videos ? plural(p.videos, "video") : ""].filter(Boolean).join(" · ")}</span>
-        </a>{(() => { const { last, name } = placesOf(p.slug); return last && <a className="resume" href={last}>Continue with {name}</a>; })()}</li>
-      ))}</ul>
-      <Lost onBack={() => { api<Summary[]>("").then(setProjects, (e) => setError(e.message)); }} />
-    </div>
-  );
 }
 
 function ProjectPage({ slug, tab, clipId }: { slug: string; tab: Tab; clipId: string }) {

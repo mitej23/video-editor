@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { clipsOf } from "../src/core/plan.ts";
 import { pipeline } from "node:stream/promises";
 import { createServer } from "vite";
 import { exists, kindOf, posterPath, proxy, sample, strip, wave } from "./footage.ts";
@@ -123,6 +124,14 @@ app.get("/files/:slug/finished/:id", async (req, res) => {
 app.get("/files/:slug/poster/:id", async (req, res) => {
   const p = await open(req.params.slug), f = posterPath(path.join(p.folder, ".studio"), findMade(p, req.params.id).id);
   res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
+});
+// A picture for a video: its newest finished version, or its best clip if it has not been made.
+app.get("/files/:slug/film/:id", async (req, res) => {
+  const p = await open(req.params.slug); await p.scanning?.catch(() => {}); // finished videos are listed at the end of the first look through the folder
+  const v = p.plan?.videos.find((x) => x.id === req.params.id), top = p.finished.filter((m) => m.of === `film:${v?.id}`).sort((a, b) => b.n! - a.n!)[0];
+  if (!v) throw new UserError("That video is no longer in this trip.");
+  res.set("cache-control", "no-cache"); const wide = (id: string) => { const c = p.clips.find((x) => x.id === id); return c && c.width > c.height ? 5 : 0; }; // tall clips lose most of their picture in a wide cover
+  res.redirect(top ? `/files/${p.slug}/poster/${top.id}` : `/files/${p.slug}/thumb/${clipsOf(v).sort((a, b) => (p.notes[b]?.quality ?? 0) + wide(b) - (p.notes[a]?.quality ?? 0) - wide(a))[0]}`);
 });
 app.get("/files/:slug/video/:file", async (req, res) => {
   const p = await open(req.params.slug);

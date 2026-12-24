@@ -15,7 +15,7 @@ You need macOS, Node 24, ffmpeg and [Claude Code](https://claude.com/claude-code
     npm start        # then open http://localhost:4800
     npm test
 
-Make a project for a trip. Before it, open Plan. After it, add your footage, or copy it into the project's `Footage` folder. Projects live in `~/Movies/Trip Studio/<project>/`, outside this repository.
+Type a place on the first page, then plan it or add footage. You can also copy files into the project's `Footage` folder. Projects live in `~/Movies/Trip Studio/<project>/`, outside this repository.
 
 ## Plan, videos and photos
 
@@ -65,6 +65,10 @@ A plan comes from `scout` in `server/claude.ts`; `src/core/guide.ts` repairs it.
 ## What leaves the Mac
 
 Still frames of footage and references, what you type, dates, coordinates to about 1 km, file names of songs and the project name go to Claude. Video files do not. HyperFrames usage reporting is turned off.
+
+## The website
+
+`site/` holds the public pages: home, guide, examples and what's new. `npm run site` builds them into `site/dist` and shows them at http://localhost:4900. They are plain files with relative links, so they can be hosted anywhere. Words are in `site/pages.ts` and `site/content.ts`. The pictures and videos in `site/media` are the only media kept in this repository; they were made in the app from scenery clips. Add a note in `site/content.ts` when something new ships.
 
 ## The interface
 

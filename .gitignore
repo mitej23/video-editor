@@ -20,3 +20,7 @@ References/
 *.mp3
 *.m4a
 *.wav
+
+# The website's own pictures and videos are the only media kept here
+!site/media/**
+site/dist/

@@ -24,6 +24,7 @@
     }
   },
   "include": [
+    "site",
     "src",
     "server",
     "test"

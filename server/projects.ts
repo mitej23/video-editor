@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { NEUTRAL, tidyGrade, toCube, type Grade } from "../src/core/grade.ts";
-import { clipsOf, flashes, lookToGrade, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
+import { lengthOf, clipsOf, flashes, lookToGrade, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
 import { SIZES, type Built, type Clip, type ClipGrade, type Notes, type Plan, type Project, type Song, type Summary, type Video } from "../src/core/types.ts";
-import { tidyGuide } from "../src/core/guide.ts";
+import { isGot, tidyGuide } from "../src/core/guide.ts";
 import { matchUp, scout, another as askAnother, colour as askColour, plan as askPlan, revise as askRevise, watch } from "./claude.ts";
 import { keepEdits, keepFiles, keepLatest, keptAt, keptTrips, returnFiles } from "./backup.ts";
 import { momentOf, colouredThumb, exists, flashRun, listMade, readClip, saveJson, scan, sheet } from "./footage.ts";
@@ -98,7 +98,8 @@ export async function list(): Promise<Summary[]> {
     const single = new Set<string>(); // clips coloured and saved by themselves are videos too
     for (const [f, o] of Object.entries(s.origins ?? {})) if (!o.of.startsWith("film:") && f.endsWith(".mp4") && await exists(path.join(HOME, slug, "Finished", f))) single.add(o.of);
     return { at: (await stat(file)).mtimeMs, s: { slug, name: s.name, clips: new Set(clips.filter((c) => c.kind === "video").map((c) => c.id)).size, photos: new Set(clips.filter((c) => c.kind === "photo").map((c) => c.id)).size, videos: (s.plan?.videos.length ?? 0) + single.size,
-      cover: best?.id ?? null, from: days[0] ?? null, to: days.at(-1) ?? null, working: !!live.get(slug)?.stop, planned: !!s.guide } satisfies Summary };
+      cover: best?.id ?? null, from: days[0] ?? null, to: days.at(-1) ?? null, working: !!live.get(slug)?.stop, planned: !!s.guide,
+      shots: s.guide ? { got: s.guide.shots.filter(isGot).length, all: s.guide.shots.length } : null, films: (s.plan?.videos ?? []).map((v) => ({ id: v.id, title: v.title, seconds: lengthOf(v.shots), made: !!s.built[v.id]?.version || s.built[v.id]?.state === "done" })) } satisfies Summary };
   }));
   return all.filter((x) => x !== null).sort((a, b) => b.at - a.at).map((x) => x.s);
 }
