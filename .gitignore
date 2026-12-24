@@ -1,0 +1,22 @@
+node_modules
+.cache/
+.DS_Store
+.env*
+
+# Footage, films and songs stay on this computer
+.studio/
+Footage/
+Finished/
+References/
+*.mp4
+*.mov
+*.m4v
+*.mkv
+*.webm
+*.heic
+*.jpg
+*.jpeg
+*.png
+*.mp3
+*.m4a
+*.wav

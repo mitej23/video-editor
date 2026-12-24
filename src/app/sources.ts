@@ -1,0 +1,15 @@
+import type { View } from "../../server/projects.ts";
+import { pictureSize } from "../core/plan.ts";
+import type { Layer, Shot, Video } from "../core/types.ts";
+
+type Any = Pick<Shot, "clip" | "zoom" | "seconds" | "run" | "each"> & Partial<Pick<Layer, "person" | "w" | "h">>;
+/** What the preview has to load for a shot or layer: a clip's light copy, its cut-out people, or a prepared flash sequence. */
+export function needs(p: View, v: Pick<Video, "look" | "aspect" | "bars">, s: Any): string {
+  if (!s.run) return s.person ? `cut/${s.clip}` : s.clip;
+  const [w, h] = pictureSize(v), box = [w * (s.w ?? 1), h * (s.h ?? 1)], k = 960 / Math.max(...box);
+  const d = { clip: s.clip, run: s.run.map((x) => ({ ...x, start: Math.round(x.start * 100) / 100 })), each: s.each, seconds: s.seconds, zoom: s.zoom, look: v.look, w: box[0] * k, h: box[1] * k };
+  const colours = JSON.stringify([p.tripLook, s.run.map((x) => p.grades[x.clip]?.grade)]); let g = 7;
+  for (let i = 0; i < colours.length; i++) g = (g * 31 + colours.charCodeAt(i)) | 0;
+  return `run?d=${encodeURIComponent(JSON.stringify(d))}&g=${g}`;
+}
+export const urlOf = (slug: string, need: string) => `/files/${slug}/${/^(run\?|cut\/)/.test(need) ? need : `proxy/${need}`}`;

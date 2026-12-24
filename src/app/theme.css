@@ -1,0 +1,42 @@
+@import "tailwindcss" source("../");
+@import "tw-animate-css";
+/* The app's own styles sit below the components, so a component's classes always win. */
+@import "./style.css" layer(components);
+
+@custom-variant dark (&:is(.dark *));
+/* State names used by the shadcn components (from shadcn/tailwind.css). */
+@custom-variant data-open { &:where([data-state="open"]), &:where([data-open]:not([data-open="false"])) { @slot; } }
+@custom-variant data-closed { &:where([data-state="closed"]), &:where([data-closed]:not([data-closed="false"])) { @slot; } }
+@custom-variant data-checked { &:where([data-state="checked"]), &:where([data-checked]:not([data-checked="false"])) { @slot; } }
+@custom-variant data-unchecked { &:where([data-state="unchecked"]), &:where([data-unchecked]:not([data-unchecked="false"])) { @slot; } }
+@custom-variant data-disabled { &:where([data-disabled="true"]), &:where([data-disabled]:not([data-disabled="false"])) { @slot; } }
+@custom-variant data-active { &:where([data-state="active"]), &:where([data-active]:not([data-active="false"])) { @slot; } }
+@custom-variant data-horizontal { &:where([data-orientation="horizontal"]) { @slot; } }
+@custom-variant data-vertical { &:where([data-orientation="vertical"]) { @slot; } }
+
+/* Neutral greys only, so the footage is the only colour on screen. */
+:root {
+  --radius: .625rem;
+  --background: oklch(.215 0 0); --foreground: oklch(.94 0 0);
+  --card: oklch(.25 0 0); --card-foreground: oklch(.94 0 0);
+  --popover: oklch(.27 0 0); --popover-foreground: oklch(.94 0 0);
+  --primary: oklch(.94 0 0); --primary-foreground: oklch(.17 0 0);
+  --secondary: oklch(.31 0 0); --secondary-foreground: oklch(.94 0 0);
+  --muted: oklch(.29 0 0); --muted-foreground: oklch(.72 0 0);
+  --accent: oklch(.35 0 0); --accent-foreground: oklch(.96 0 0);
+  --destructive: oklch(.76 .14 28);
+  --border: oklch(.33 0 0); --input: oklch(.45 0 0); --ring: oklch(.75 0 0);
+}
+@theme inline {
+  --font-sans: "Geist Variable", sans-serif;
+  --radius-sm: calc(var(--radius) * .6); --radius-md: calc(var(--radius) * .8); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) * 1.4);
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive); --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+}
+@layer base { * { @apply border-border outline-ring/50; } }
