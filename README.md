@@ -16,7 +16,7 @@ Nothing is overwritten. Saving a clip again or remaking a film adds a version; r
 - **Videos**: as many as you like per trip. Describe one to Claude, follow a reference, or start by hand; each opens in the video editor. A video can be a single clip; it opens in the same editor, and is saved at the size it was filmed until something is added to it. Each card leads to its versions, to watch and compare. Adding a video never changes the others; one you remove moves to Removed, where it can be brought back if it was ever made.
 - **Photos**: edit one in the photo editor, or colour many together and save full-size copies. Originals are never changed.
 
-Colour is part of both editors rather than a section of its own. Each editor has an Ask box for Claude with references beside it. The app also remembers where you were: sections, the playhead, the selection and what you were typing.
+Colour is part of both editors rather than a section of its own. Each editor has an Ask box for Claude with references beside it. Compare (or C) shows the original next to your colours, side by side or under a slider, while you edit. In a video it compares the clip being coloured, or the whole video, following the switch in Colour. The app also remembers where you were: sections, the playhead, the selection and what you were typing.
 
 Colours belong to the video or photo they were set in: recolouring a clip in one video never changes another, and each version remembers its own. A shot uses its own colours first, then the look for the whole trip, then the look of the whole video. Pictures added as colour references live in `References` and never appear in films.
 

@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowLeft, CaretLeft, CaretRight, CornersOut, DownloadSimple, ImageSquare, SquareSplitHorizontal } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ArrowLeft, CaretLeft, CaretRight, CornersOut, DownloadSimple, ImageSquare } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { View } from "../../server/projects.ts";
 import { explain, upToMove } from "../core/explain.ts";
@@ -7,9 +7,10 @@ import type { Clip, ClipGrade } from "../core/types.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { nameOf } from "./api.ts";
 import { Ask } from "./Ask.tsx";
+import { CompareControl, Label, Wipe, type Comparing } from "./Compare.tsx";
 import { useGradeCanvas } from "./GradeCanvas.tsx";
 import { GradeTools, TOOLS, type ColourPanel } from "./GradeTools.tsx";
-import { Act, Choice, Flip, Nothing, inControl } from "./kit.tsx";
+import { Act, Choice, Nothing, inControl } from "./kit.tsx";
 import { read } from "./places.ts";
 
 type Panel = "ask" | "colour";
@@ -26,10 +27,10 @@ function Grader({ p, clip, send, onError }: { p: View; clip: Clip; send: Send; o
   const [own, setOwn] = useState<ClipGrade | null>(p.grades[clip.id] ?? null);
   const [history, setHistory] = useState<{ past: (ClipGrade | null)[]; future: (ClipGrade | null)[] }>({ past: [], future: [] });
   const [panel, setPanel] = useState<Panel>(() => (read<{ panel: string }>("trip.picture", { panel: "ask" }).panel === "ask" ? "ask" : "colour")), [tone, setTone] = useState<ColourPanel>("match");
-  const [split, setSplit] = useState(0);
+  const [comparing, setComparing] = useState<Comparing>("off"), [wipe, setWipe] = useState(0.5), split = comparing === "slider" ? wipe : 0;
   const [upTo, setUpTo] = useState<number | null>(null); // previewing the first n steps
   const [ready, setReady] = useState(false);
-  const stage = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null), full = useRef<HTMLDivElement>(null);
   const url = (kind: string, id: string) => `/files/${p.slug}/${kind}/${id}`;
 
   const grade = own?.grade ?? p.tripLook ?? NEUTRAL;
@@ -65,6 +66,7 @@ function Grader({ p, clip, send, onError }: { p: View; clip: Clip; send: Send; o
       const mod = e.metaKey || e.ctrlKey;
       if (inControl(e)) return;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if (!mod && e.key.toLowerCase() === "c") setComparing(comparing === "off" ? "side" : "off");
           };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -78,23 +80,23 @@ function Grader({ p, clip, send, onError }: { p: View; clip: Clip; send: Send; o
   return (
     <div className="grader">
       <div className="viewer">
-        <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}/photos`}><ArrowLeft aria-hidden />Photos</a></Act><strong>{nameOf(clip.file)}</strong>
+        <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}/photos`}><ArrowLeft aria-hidden />Photos</a></Act><strong>{nameOf(clip.file)}</strong><CompareControl value={comparing} onChange={setComparing} />
           {all.length > 1 && <div className="viewzoom"><Act asChild label="Previous photo" size="icon-sm"><a href={`#/${p.slug}/photo/${all.at(at - 1)!.id}`}><CaretLeft /></a></Act><span className="dim small tabular-nums">{at + 1} of {all.length}</span><Act asChild label="Next photo" size="icon-sm"><a href={`#/${p.slug}/photo/${all[(at + 1) % all.length].id}`}><CaretRight /></a></Act></div>}</div>
-        <div className="view" style={{ "--ratio": clip.width / clip.height } as CSSProperties}>
+        <div className="pair" ref={full}>
+        {comparing === "side" && <div className="half"><div className="view" style={{ "--ratio": clip.width / clip.height } as CSSProperties}><div className="stage"><img className="asshot" src={url("proxy", clip.id)} alt="As you took it" /><Label>Original</Label></div></div></div>}
+        <div className="half"><div className="view" style={{ "--ratio": clip.width / clip.height } as CSSProperties}>
           <div className="stage" ref={stage}>
             <img src={url("proxy", clip.id)} alt="" onLoad={(e) => { draw(e.currentTarget); setReady(true); }} onError={() => onError("This photo could not be prepared. Check that the file still opens in Finder.")} />
             <canvas ref={canvas} width={w} height={h} aria-label={nameOf(clip.file)} role="img" />
             {!ready && <p className="wait" role="status">Preparing the picture…</p>}
-            {split > 0 && <div className="wipe" role="slider" tabIndex={0} aria-label="Before and after divider" aria-valuemin={2} aria-valuemax={98} aria-valuenow={Math.round(split * 100)} style={{ left: `${split * 100}%` }}
-              onPointerDown={(e) => { if (e.isPrimary) e.currentTarget.setPointerCapture(e.pointerId); }}
-              onPointerMove={(e) => { if (!e.isPrimary || !e.buttons || !stage.current) return; const r = stage.current.getBoundingClientRect(); setSplit(Math.min(0.98, Math.max(0.02, (e.clientX - r.left) / r.width))); }}
-              onKeyDown={(e) => { const d = { ArrowLeft: -0.02, ArrowRight: 0.02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); setSplit(Math.min(0.98, Math.max(0.02, split + d))); } }}><b>Before</b><b>After</b></div>}
+            {comparing === "side" && <Label>Your colours</Label>}
+            {comparing === "slider" && <Wipe at={wipe} stage={stage} onChange={setWipe} />}
           </div>
         </div>
+        </div></div>
         <footer><div className="transport"><div><Act label="Undo" keys="⌘Z" onClick={undo} disabled={!history.past.length}><ArrowCounterClockwise /></Act>
           <Act label="Redo" keys="⇧⌘Z" onClick={redo} disabled={!history.future.length}><ArrowClockwise /></Act></div>
-          <div><Flip on={split > 0} onChange={(on) => setSplit(on ? 0.5 : 0)} tip="See before and after side by side"><SquareSplitHorizontal aria-hidden />Compare</Flip>
-            <Act label="Full screen" onClick={() => stage.current?.requestFullscreen()}><CornersOut /></Act></div></div></footer>
+          <div><Act label="Full screen" onClick={() => full.current?.requestFullscreen()}><CornersOut /></Act></div></div></footer>
       </div>
 
       <div className="inspector">

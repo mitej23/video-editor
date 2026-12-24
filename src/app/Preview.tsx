@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { View } from "../../server/projects.ts";
 import { cards, titleSize, typeOf } from "../core/compose.ts";
 import { OVERLAY_CSS, arriving, pose } from "../core/overlay.ts";
 import { bare, framing, layout, lengthOf, lookToGrade, pictureSize } from "../core/plan.ts";
+import { NEUTRAL } from "../core/grade.ts";
 import { type ClipGrade, SIZES, type Clip, type Layer, type Shot, type Video } from "../core/types.ts";
 import { useGradeCanvas } from "./GradeCanvas.tsx";
 import { needs, urlOf } from "./sources.ts";
@@ -19,6 +20,8 @@ export const useTime = (h: Playhead) => useSyncExternalStore(h.subscribe, () => 
 export const usePlaying = (h: Playhead) => useSyncExternalStore(h.subscribe, () => h.playing);
 
 type Slot = { box: HTMLDivElement | null; video: HTMLVideoElement | null; ok: boolean };
+/** The clips a preview is playing, so the original beside it can show the very same frames. */
+export type Shared = { slots: [Slot, Slot]; over: Map<number, Slot> };
 export type LayerRow = Layer & { key: number };
 type Framed = { clip: string; zoom: number; focusX: number; focusY: number; fit?: "fill" | "blur"; run?: Shot["run"]; person?: boolean };
 /** A flash sequence, already cut and coloured by the app. The one before stays up while a change is prepared. */
@@ -30,8 +33,9 @@ function Flashes({ p, need, ready, slot, first }: { p: View; need: string; ready
     {!ready && <span className="preparing">Preparing the flashes</span>}</>;
 }
 /** One graded clip inside a box. Shows a still until its light copy is ready. */
-const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, ratio }: { p: View; own?: ClipGrade; look: Video["look"]; shot: Framed; clip: Clip; ready: boolean; slot: Slot; ratio: number }) {
-  const key = JSON.stringify(own?.grade ?? p.tripLook ?? lookToGrade(look));
+const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, ratio, from, which }: { from?: { current: Shared | null }; which: number; p: View; own?: ClipGrade; look: Video["look"]; shot: Framed; clip: Clip; ready: boolean; slot: Slot; ratio: number }) {
+  const key = JSON.stringify(from ? NEUTRAL : own?.grade ?? p.tripLook ?? lookToGrade(look));
+  const src = urlOf(p.slug, shot.person ? `cut/${clip.id}` : clip.id);
   const { canvas, draw } = useGradeCanvas(useMemo(() => JSON.parse(key), [key]), 0, shot.person);
   useEffect(() => { slot.ok = ready; }, [slot, ready]);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
@@ -44,23 +48,31 @@ const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, r
     video.addEventListener("loadeddata", show); video.addEventListener("seeked", show);
     return () => { video.cancelVideoFrameCallback(handle); video.removeEventListener("loadeddata", show); video.removeEventListener("seeked", show); };
   }, [video, draw]);
-  const k = Math.min(1, 1280 / Math.max(clip.width, clip.height)), src = urlOf(p.slug, shot.person ? `cut/${clip.id}` : clip.id), thumb = `/files/${p.slug}/thumb/${clip.id}`, moving = clip.kind === "video";
+  const shown = useRef(false); // the original has a real frame, so its still must not cover it
+  // The original: draws whatever frame the coloured picture is on.
+  useEffect(() => {
+    if (!from) return;
+    let raf = 0, last = "";
+    const look = () => { raf = requestAnimationFrame(look); const s = from.current, film = (which < 0 ? s?.slots[-which - 1] : s?.over.get(which))?.video; if (!film || film.readyState < 2 || film.getAttribute("src") !== src) return; const now = `${film.currentTime} ${film.seeking}`; if (now !== last) { last = now; shown.current = true; draw(film); } };
+    look(); return () => cancelAnimationFrame(raf);
+  }, [from, which, src, draw]);
+  const k = Math.min(1, 1280 / Math.max(clip.width, clip.height)), thumb = `/files/${p.slug}/thumb/${clip.id}`, moving = clip.kind === "video";
   const f = framing(clip.width / clip.height, ratio, shot), pc = (n: number) => `${n * 100}%`;
   return <>
     {shot.fit === "blur" && <img className="behind" src={thumb} alt="" draggable={false} />}
-    {moving && !shot.person && <img key={`${clip.id}-still`} className="source" src={thumb} alt="" onLoad={(e) => { if (!slot.video || slot.video.readyState < 2) draw(e.currentTarget); }} />}
-    {ready && (moving ? <video ref={setVideo} src={src} playsInline preload="auto" /> : <img className="source" src={src} alt="" onLoad={(e) => draw(e.currentTarget)} />)}
+    {moving && !shot.person && <img key={`${clip.id}-still`} className="source" src={thumb} alt="" onLoad={(e) => { if (from ? !shown.current : !slot.video || slot.video.readyState < 2) draw(e.currentTarget); }} />}
+    {ready && (moving ? !from && <video ref={setVideo} src={src} playsInline preload="auto" /> : <img className="source" src={src} alt="" onLoad={(e) => draw(e.currentTarget)} />)}
     <canvas ref={canvas} width={Math.round(clip.width * k)} height={Math.round(clip.height * k)} style={{ width: pc(f.w), height: pc(f.h), left: pc(f.x), top: pc(f.y) }} />
     {!ready && moving && <span className="preparing">{shot.person ? "Cutting out the person" : "Preparing this clip"}</span>}
   </>;
 });
 
 const place = (l: Layer): CSSProperties => ({ left: `${(l.x - l.w / 2) * 100}%`, top: `${(l.y - l.h / 2) * 100}%`, width: `${l.w * 100}%`, height: `${l.h * 100}%` });
-function LayerBox({ p, v, l, clip, ready, slots }: { p: View; v: Video; l: LayerRow; clip: Clip; ready: Set<string>; slots: Map<number, Slot> }) {
-  const slot = useRef<Slot>({ box: null, video: null, ok: false }).current, [w, h] = pictureSize(v), need = needs(p, v, l);
+function LayerBox({ p, v, l, clip, ready, slots, from }: { from?: { current: Shared | null }; p: View; v: Video; l: LayerRow; clip: Clip; ready: Set<string>; slots: Map<number, Slot> }) {
+  const slot = useRef<Slot>({ box: null, video: null, ok: false }).current, [w, h] = pictureSize(v), need = needs(p, v, l, !!from);
   useEffect(() => { slots.set(l.key, slot); return () => { slots.delete(l.key); }; }, [l.key, slots, slot]);
   return <div className="lay" style={{ ...place(l), zIndex: 10 + l.track, opacity: l.opacity }}><div className="layer" ref={(e) => { slot.box = e; }} style={{ visibility: "hidden", borderRadius: `calc(var(--px) * ${(l.round * Math.min(l.w * w, l.h * h)) / 2})` }}>
-    {l.run ? <Flashes p={p} need={need} ready={ready.has(need)} slot={slot} first={l.clip} /> : <Picture key={l.person ? "person" : "clip"} p={p} own={v.grades?.[clip.id]} look={v.look} shot={l} clip={clip} ready={ready.has(need)} slot={slot} ratio={(l.w * w) / (l.h * h)} />}</div></div>;
+    {l.run ? <Flashes p={p} need={need} ready={ready.has(need)} slot={slot} first={l.clip} /> : <Picture from={from} which={l.key} key={l.person ? "person" : "clip"} p={p} own={v.grades?.[clip.id]} look={v.look} shot={l} clip={clip} ready={ready.has(need)} slot={slot} ratio={(l.w * w) / (l.h * h)} />}</div></div>;
 }
 
 export type Hands = {
@@ -69,9 +81,10 @@ export type Hands = {
   shot: number; onShot: (i: number) => void; onChangeShot: (i: number, patch: Partial<Shot>) => void; onGrab: () => void;
 };
 /** Plays the edit live from light copies: cuts, layers, transitions, framing, colour, sound and text. */
-export function Preview({ p, v, head, ready, hands, muted, effects }: { p: View; v: Video; head: Playhead; ready: Set<string>; hands: Hands; muted: boolean; effects: Effects }) {
+export function Preview({ p, v, head, ready, hands, muted, effects, share, from, children, stage }: { share?: { current: Shared | null }; from?: { current: Shared | null }; children?: ReactNode; stage?: RefObject<HTMLDivElement | null>; p: View; v: Video; head: Playhead; ready: Set<string>; hands: Hands; muted: boolean; effects: Effects }) {
   const [w, h] = SIZES[v.aspect], [pw, ph] = pictureSize(v), clips = useMemo(() => new Map(p.clips.map((c) => [c.id, c])), [p.clips]);
   const slots = useRef<[Slot, Slot]>([{ box: null, video: null, ok: false }, { box: null, video: null, ok: false }]).current, over = useRef(new Map<number, Slot>()).current;
+  if (share) share.current = { slots, over };
   const [held, setHeld] = useState<[number, number]>([0, 1]); // which shot each picture holds: the current one and its neighbour
   const [near, setNear] = useState(""); // layers on screen now or in a moment
   const music = useRef<HTMLAudioElement>(null), layers = hands.layers;
@@ -81,10 +94,10 @@ export function Preview({ p, v, head, ready, hands, muted, effects }: { p: View;
     let raf = 0, before = performance.now();
     const follow = (video: HTMLVideoElement, target: number, play: boolean, speed: number, sound: number) => {
       const off = Math.abs(video.currentTime - target);
-      video.volume = sound; video.muted = live.current.muted;
+      video.volume = sound; video.muted = !!from || live.current.muted;
       if (video.playbackRate !== speed) video.playbackRate = speed;
       if (play) {
-        if (off > 0.2 && !video.seeking) video.currentTime = target;
+        if (off > (from ? 0.06 : 0.2) && !video.seeking) video.currentTime = target;
         if (video.paused) video.play().catch(() => {});
       } else {
         if (!video.paused) video.pause();
@@ -127,6 +140,7 @@ export function Preview({ p, v, head, ready, hands, muted, effects }: { p: View;
         slot.box.style.opacity = String(e.opacity); slot.box.style.clipPath = e.clipPath ?? ""; slot.box.style.filter = e.filter ?? ""; slot.box.style.transform = `translateY(${e.yPercent}%) scale(${e.scale})`;
         if (slot.video && slot.ok) follow(slot.video, (l.run ? 0 : l.start) + Math.max(0, Math.min(l.seconds, at)) * l.speed, inside && head.playing, l.speed, l.sound);
       }
+      if (from) return; // the original only watches: time, music and effects are kept by the coloured one
       effects.follow(t, head.playing && !muted, v.sounds);
       const song = music.current;
       if (song) {
@@ -139,20 +153,21 @@ export function Preview({ p, v, head, ready, hands, muted, effects }: { p: View;
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [head, slots, over, effects]);
+  }, [head, slots, over, effects, from]);
 
   const song = p.songs.findIndex((s) => s.file === v.music), soon = new Set(near.split(",").map(Number));
-  return <div className="view" style={{ "--ratio": w / h } as CSSProperties}><div className="stage film" style={{ "--px": `calc(100cqw / ${w})` } as CSSProperties}>
+  return <div className="view" style={{ "--ratio": w / h } as CSSProperties}><div className="stage film" ref={stage} style={{ "--px": `calc(100cqw / ${w})` } as CSSProperties}>
     <div className="pic" style={{ top: `${(50 * (h - ph)) / h}%`, height: `${(100 * ph) / h}%` }}>
     {([0, 1] as const).map((k) => { const s = v.shots[held[k]], c = s && clips.get(s.clip); return c && <div key={k} className="layer" ref={(e) => { slots[k].box = e; }}>
-      {s.run ? <Flashes key={`run${held[k]}`} p={p} need={needs(p, v, s)} ready={ready.has(needs(p, v, s))} slot={slots[k]} first={c.id} /> : <Picture p={p} own={v.grades?.[c.id]} look={v.look} shot={s} clip={c} ready={ready.has(c.id)} slot={slots[k]} ratio={pw / ph} />}
+      {s.run ? <Flashes key={`run${held[k]}`} p={p} need={needs(p, v, s, !!from)} ready={ready.has(needs(p, v, s, !!from))} slot={slots[k]} first={c.id} /> : <Picture from={from} which={-k - 1} p={p} own={v.grades?.[c.id]} look={v.look} shot={s} clip={c} ready={ready.has(c.id)} slot={slots[k]} ratio={pw / ph} />}
       {s.effect !== "none" && <div className={`fx fx-${s.effect}`} style={{ "--n": Math.round(s.seconds * 30) } as CSSProperties} />}</div>; })}
-    {layers.map((l) => { const c = clips.get(l.clip); return c && soon.has(l.key) && <LayerBox key={l.key} p={p} v={v} l={l} clip={c} ready={ready} slots={over} />; })}
-    <Grips v={v} head={head} clips={clips} hands={hands} /></div>
+    {layers.map((l) => { const c = clips.get(l.clip); return c && soon.has(l.key) && <LayerBox from={from} key={l.key} p={p} v={v} l={l} clip={c} ready={ready} slots={over} />; })}
+    {!from && <Grips v={v} head={head} clips={clips} hands={hands} />}</div>
     <style>{OVERLAY_CSS}</style>
     <Texts v={v} head={head} />
     {hands.texts.map((t) => <Overlay key={t.key} t={t} v={v} head={head} on={t.key === hands.text} onPick={() => hands.onText(t)} onGrab={hands.onGrab} onPlace={(x, y) => hands.onPlaceText(t.key, x, y)} />)}
-    {song >= 0 && <audio ref={music} src={`/files/${p.slug}/song/${song}`} preload="auto" />}
+    {song >= 0 && !from && <audio ref={music} src={`/files/${p.slug}/song/${song}`} preload="auto" />}
+    {children}
   </div></div>;
 }
 

@@ -19,9 +19,10 @@ void main(){
   o = vec4(c * a, a);
 }`;
 
-/** With `pair`, the lower half of each frame says where the picture is solid. */
-function createRenderer(canvas: HTMLCanvasElement, pair: boolean) {
-  const gl = canvas.getContext("webgl2", { preserveDrawingBuffer: true, alpha: pair, antialias: false });
+type Paint = { source: TexImageSource; lut: WebGLTexture; split: number; pair: boolean; width: number; height: number };
+/** One WebGL context colours every picture. Browsers only keep about 16 alive, and a video with many layers needs more. */
+function createPainter() {
+  const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { alpha: true, antialias: false });
   if (!gl) throw new Error("This browser cannot show the graded picture because WebGL2 is unavailable.");
   const prog = gl.createProgram();
   for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) {
@@ -32,60 +33,56 @@ function createRenderer(canvas: HTMLCanvasElement, pair: boolean) {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? "Shader failed");
   gl.useProgram(prog);
   const texture = (unit: number, target: number) => {
+    const t = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(target, gl.createTexture());
+    gl.bindTexture(target, t);
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(target, p, gl.LINEAR);
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(target, p, gl.CLAMP_TO_EDGE);
+    return t;
   };
   texture(0, gl.TEXTURE_2D);
-  texture(1, gl.TEXTURE_3D);
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
-  gl.uniform1i(gl.getUniformLocation(prog, "frame"), 0);
-  gl.uniform1i(gl.getUniformLocation(prog, "lut"), 1);
-  gl.uniform1i(gl.getUniformLocation(prog, "pair"), pair ? 1 : 0);
-  const split = gl.getUniformLocation(prog, "split");
+  const at = (name: string) => gl.getUniformLocation(prog, name), split = at("split"), pair = at("pair");
+  gl.uniform1i(at("frame"), 0); gl.uniform1i(at("lut"), 1);
   return {
-    setGrade(g: Grade) {
-      gl.activeTexture(gl.TEXTURE1);
+    lost: () => gl.isContextLost(),
+    lut(g: Grade) {
+      const t = texture(1, gl.TEXTURE_3D);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, LUT_SIZE, LUT_SIZE, LUT_SIZE, 0, gl.RGB, gl.FLOAT, buildLut(g));
+      return t;
     },
-    setSplit: (x: number) => gl.uniform1f(split, x),
-    draw(source: TexImageSource) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, source);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    drop: (t: WebGLTexture) => gl.deleteTexture(t),
+    paint(to: CanvasRenderingContext2D, x: Paint) {
+      const { width: w, height: h } = x;
+      // Only ever grows, so pictures of different sizes do not resize it on every frame.
+      if (canvas.width < w || canvas.height < h) { canvas.width = Math.max(canvas.width, w); canvas.height = Math.max(canvas.height, h); }
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, x.lut);
+      gl.activeTexture(gl.TEXTURE0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, x.source);
+      gl.uniform1f(split, x.split); gl.uniform1i(pair, x.pair ? 1 : 0);
+      gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      to.globalCompositeOperation = "copy"; to.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
     },
   };
 }
+let shared: ReturnType<typeof createPainter> | null = null;
+const painter = () => (shared && !shared.lost() ? shared : (shared = createPainter()));
 
-/** Returns a canvas ref and a stable draw(frame); repaints the last frame when the grade changes. */
+/** Returns a canvas ref and a stable draw(frame); repaints the last frame when the grade changes. With `pair`, the lower half of each frame says where the picture is solid. */
 export function useGradeCanvas(grade: Grade, split: number, pair = false) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const renderer = useRef<ReturnType<typeof createRenderer> | null>(null);
-  const last = useRef<TexImageSource | null>(null);
-  const latest = useRef({ grade, split });
+  const canvas = useRef<HTMLCanvasElement>(null), last = useRef<TexImageSource | null>(null), latest = useRef({ grade, split });
+  const lut = useRef<{ by: ReturnType<typeof createPainter>; of: Grade; texture: WebGLTexture } | null>(null);
   latest.current = { grade, split };
 
   const draw = useCallback((source: TexImageSource) => {
     last.current = source;
     if (source instanceof HTMLVideoElement && source.readyState < 2) return;
-    if (!canvas.current) return;
-    if (!renderer.current) {
-      renderer.current = createRenderer(canvas.current, pair);
-      renderer.current.setGrade(latest.current.grade);
-      renderer.current.setSplit(latest.current.split);
-    }
-    renderer.current.draw(source);
-  }, []);
+    const c = canvas.current, to = c?.getContext("2d"); if (!c || !to) return;
+    const by = painter(), { grade, split } = latest.current;
+    if (lut.current?.by !== by || lut.current.of !== grade) { lut.current?.by.drop(lut.current.texture); lut.current = { by, of: grade, texture: by.lut(grade) }; }
+    by.paint(to, { source, lut: lut.current.texture, split, pair, width: c.width, height: c.height });
+  }, [pair]);
 
-  useEffect(() => {
-    renderer.current?.setGrade(grade);
-    if (last.current) draw(last.current);
-  }, [grade, draw]);
-  useEffect(() => {
-    renderer.current?.setSplit(split);
-    if (last.current) draw(last.current);
-  }, [split, draw]);
+  useEffect(() => { if (last.current) draw(last.current); }, [grade, split, draw]);
+  useEffect(() => () => { lut.current?.by.drop(lut.current.texture); lut.current = null; }, []);
   return { canvas, draw };
 }

@@ -2,7 +2,7 @@ import { mkdir, readdir, rename, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
-import { tidyGrade, toCube, type Grade } from "../src/core/grade.ts";
+import { NEUTRAL, tidyGrade, toCube, type Grade } from "../src/core/grade.ts";
 import { clipsOf, flashes, lookToGrade, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
 import { SIZES, type Built, type Clip, type ClipGrade, type Notes, type Plan, type Project, type Song, type Summary, type Video } from "../src/core/types.ts";
 import { another as askAnother, colour as askColour, plan as askPlan, revise as askRevise, watch } from "./claude.ts";
@@ -389,7 +389,7 @@ export function runCopy(p: Live, raw: string) {
   if (!s?.run) throw new UserError("That sequence is empty.");
   const film = p.plan?.videos.find((x) => x.id === o.film);
   const byId = new Map(p.clips.map((c) => [c.id, c]));
-  return flashRun(p.folder, studio(p.slug), { list: flashes(s).map(({ piece, from, to }) => ({ ...piece, clip: byId.get(piece.clip)!, frames: to - from })), zoom: s.zoom, box: [w, h], cube: (id) => toCube(ownGrade(p, film ?? {}, id) ?? lookToGrade(v!.look), id) });
+  return flashRun(p.folder, studio(p.slug), { list: flashes(s).map(({ piece, from, to }) => ({ ...piece, clip: byId.get(piece.clip)!, frames: to - from })), zoom: s.zoom, box: [w, h], cube: (id) => toCube(o.plain ? NEUTRAL : ownGrade(p, film ?? {}, id) ?? lookToGrade(v!.look), id) });
 }
 
 const LIKE = "Rebuild this film to follow its references as closely as this footage allows: same structure, pace, frame shape, title treatment and sounds. Change length, shots, layers, texts and look freely.";

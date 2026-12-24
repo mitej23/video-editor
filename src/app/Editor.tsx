@@ -16,8 +16,10 @@ import { FlashPanel } from "./FlashTools.tsx";
 import { Effects, SOUND_NAMES, SoundLane, SoundPanel, type SoundRow } from "./SoundTools.tsx";
 import { needs, urlOf } from "./sources.ts";
 import { Act, Choice, Option, Pick as Chooser, Words, inControl } from "./kit.tsx";
-import { Playhead, Preview, type LayerRow } from "./Preview.tsx";
+import { Playhead, Preview, type Hands, type LayerRow, type Shared, useTime, usePlaying } from "./Preview.tsx";
 import { Ask } from "./Ask.tsx";
+import { ClipCompare } from "./ClipCompare.tsx";
+import { CompareControl, Label, Wipe, type Comparing } from "./Compare.tsx";
 import { GradeTools, TOOLS, type ColourPanel } from "./GradeTools.tsx";
 import { noteSpot, spotOf } from "./places.ts";
 import { SAMPLES, TextLane, TextPanel, type TextRow } from "./TextTools.tsx";
@@ -54,6 +56,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   const [round] = useState(p.prior[video.id]?.n ?? 0), [adding, setAdding] = useState(false);
   const was = <T extends { key: number }>(kind: string, all: T[]) => (spot.kind === kind ? all[spot.index]?.key ?? 0 : 0);
   const [over, setOver] = useState(() => was("layer", v.layers)); // the selected layer
+  const [comparing, setComparing] = useState<Comparing>("off"), [wipe, setWipe] = useState(0.5), shared = useRef<Shared | null>(null), frame0 = useRef<HTMLDivElement>(null);
   const [muted, setMuted] = useState(false), [view, setView] = useState(spot.view), copied = useRef<{ shot?: Shot; text?: TextRow; layer?: LayerRow; sound?: SoundRow }>({});
   const [word, setWord] = useState(() => was("text", v.texts)); // the selected text
   const [picked, setPicked] = useState(() => was("shot", v.shots) || v.shots[0].key);
@@ -78,7 +81,8 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   // Flash sequences are only prepared once a change has settled.
   const [settled, setSettled] = useState(plain); useEffect(() => { const t = setTimeout(() => setSettled(plain), 450); return () => clearTimeout(t); }, [plain]);
   const needOf = (s: Shot | Layer) => needs(p, settled, s);
-  const used = useMemo(() => [...settled.shots, ...settled.layers].map(needOf), [settled, p.plan, p.tripLook]), needed = new Set(used);
+  const own = (([x]) => (x.run ? "" : x.clip))([v.layers.find((l) => l.key === over) ?? shot]); // comparing shows this clip whole, even when the video only uses a cut-out of it
+  const used = useMemo(() => [...[...settled.shots, ...settled.layers].map(needOf), ...(comparing === "off" ? [] : [...settled.shots, ...settled.layers].filter((s) => s.run).map((s) => needs(p, settled, s, true))), ...(comparing !== "off" && own ? [own] : [])], [settled, p.plan, p.tripLook, comparing, own]), needed = new Set(used);
   // Clips are prepared from the playhead onwards, so the part being looked at is ready first.
   const ready = useProxies(p, used, () => { const i = Math.max(0, places.findLastIndex((x) => x.start <= h.t)); return [...v.layers.filter((l) => h.t < l.at + l.seconds && h.t > l.at - 3).map(needOf), ...v.shots.slice(i).map(needOf)]; }), done = [...needed].filter((id) => ready.has(id)).length;
 
@@ -200,6 +204,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
       else if (mod) return;
       else if (e.key === " " && !el.closest("button:not(.shot), a")) { e.preventDefault(); toggle(); }
       else if (e.key.toLowerCase() === "s") split();
+      else if (e.key.toLowerCase() === "c") compare(comparing === "off" ? "side" : "off");
       else if (e.key.toLowerCase() === "t") { setWord(0); setOver(0); setPanel("text"); }
       else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); if (noise) dropSound(); else if (word) dropText(); else if (over) dropLayer(); else remove(); }
       else if (e.key === "+" || e.key === "=") zoomView(view.z * 1.25);
@@ -225,17 +230,27 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
     const [from, long] = layer ? [layer.at, layer.seconds] : [places[at].start, shot.seconds];
     if (h.t < from - 0.01 || h.t >= from + long) select("shot", v.shots[Math.max(0, places.findLastIndex((x) => x.start <= h.t))].key);
     setPanel("colour"); if (tone === "whole") setTone("match"); };
+  // Colours belong to a clip, so comparing starts with the one being coloured.
+  const compare = (x: Comparing) => { if (x !== "off" && comparing === "off" && (panel !== "colour" || tone !== "whole")) toColour(); setComparing(x); };
   // The selected layer or shot is what the colour tools change. A flash sequence has many clips, so it only follows the whole video.
   const toned = layer ?? shot, tonedClip = toned.run ? undefined : clips.get(toned.clip), all = clipsOf(plain), base = p.tripLook ?? lookToGrade(v.look), mine = tonedClip ? v.grades?.[tonedClip.id] ?? null : null, whole = tone === "whole" || !tonedClip;
+  const alone = comparing !== "off" && !whole;
+  const still: Hands = { texts: v.texts, text: 0, onText: () => {}, onPlaceText: () => {}, layers: v.layers, layer: 0, onLayer: () => {}, onChangeLayer: () => {}, shot: -1, onShot: () => {}, onChangeShot: () => {}, onGrab: () => {} };
+  const shows = { p, v: plain, head: h, ready, muted, effects: effects.current, hands: still };
   const changed = p.stale.includes(v.id) || !saved, built = p.built[v.id], finished = p.finished.some((m) => m.of === `film:${v.id}`);
 
   return (
     <div className="editor">
       <div className="viewer">
         <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}`}><ArrowLeft aria-hidden />Videos</a></Act><strong>{v.title || "Untitled"}</strong><span className="dim small" role="status">{done < needed.size ? `Preparing clips, ${done} of ${needed.size}` : saved ? "All changes saved" : "Saving…"}</span>
+          <CompareControl value={comparing} onChange={compare} />
           <div className="viewzoom" role="group" aria-label="Zoom the view"><Act label="Zoom out" tip="Zoom the view out" keys="−" size="icon-sm" onClick={() => zoomView(view.z / 1.25)}><Minus /></Act><Act size="sm" className="w-13 tabular-nums" tip="Fit the picture. You can also pinch, or hold ⌘ and scroll. This only changes your view." keys="0" onClick={() => setView({ z: 1, x: 0, y: 0 })}>{Math.round(view.z * 100)}%</Act><Act label="Zoom in" tip="Zoom the view in" keys="+" size="icon-sm" onClick={() => zoomView(view.z * 1.25)}><Plus /></Act></div></div>
-        <div className="screenbox" ref={stage}><div className="pan" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--vz": view.z } as CSSProperties}><Preview p={p} v={plain} head={h} ready={ready} muted={muted} effects={effects.current} hands={{ texts: v.texts, text: word, onText: pickText, onPlaceText: (key, x, y) => retext({ x, y }, key), layers: v.layers, layer: over, onLayer: pickLayer, onChangeLayer: (key, patch) => relayer(patch, key),
-          shot: at, onShot: (i) => { if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), onGrab: remember }} /></div></div>
+        <div className="screenbox" ref={stage}><div className="pan" data-two={comparing === "side"} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--vz": view.z } as CSSProperties}>{alone && <ClipCompare key={tonedClip.id} slug={p.slug} clip={tonedClip} piece={toned} from={layer ? layer.at : places[at].start} grade={mine?.grade ?? base} how={comparing} wipe={wipe} onWipe={setWipe} head={h} ready={ready.has(tonedClip.id)} muted={muted} effects={effects.current} />}
+          {comparing !== "off" && <Follow head={h} from={layer ? layer.at : places[at].start} seconds={toned.seconds} onLeave={() => { const s = v.shots[Math.max(0, places.findLastIndex((x) => x.start <= h.t))]; setNoise(0); setWord(0); setOver(0); setPicked(s.key); }} />}
+          {!alone && <>{comparing === "side" && <div className="half" inert><Preview from={shared} {...shows}><Label>Original</Label></Preview></div>}
+          <div className="half"><Preview share={shared} stage={frame0} {...shows} hands={{ texts: v.texts, text: word, onText: pickText, onPlaceText: (key, x, y) => retext({ x, y }, key), layers: v.layers, layer: over, onLayer: pickLayer, onChangeLayer: (key, patch) => relayer(patch, key),
+          shot: at, onShot: (i) => { if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), onGrab: remember }} >
+            {comparing === "slider" && <><div className="before" inert style={{ clipPath: `inset(0 ${100 - wipe * 100}% 0 0)` }}><Preview from={shared} {...shows} /></div><Wipe at={wipe} stage={frame0} onChange={setWipe} /></>}{comparing === "side" && <Label>Your colours</Label>}</Preview></div></>}</div></div>
         <Track v={v} p={p} zoom0={spot.zoom} onZoom={(zoom) => noteSpot(p.slug, video.id, { zoom })} clips={clips} places={places} head={h} picked={word || over || noise ? 0 : shot.key} over={over} ready={ready} muted={muted} onMute={() => setMuted(!muted)} onPick={pick} onLayer={pickLayer} onLayerChange={(key, patch) => relayer(patch, key)} onDropClip={dropClip} onMusic={() => setPanel("film")}
           menu={<><ContextMenuItem onSelect={split}><Scissors />Split at the playhead<ContextMenuShortcut>S</ContextMenuShortcut></ContextMenuItem><ContextMenuItem onSelect={twin}><CopySimple />Duplicate<ContextMenuShortcut>⌘D</ContextMenuShortcut></ContextMenuItem>
             {layer ? <ContextMenuItem onSelect={lower}><StackMinus />Put in main row</ContextMenuItem> : <ContextMenuItem onSelect={lift} disabled={v.shots.length < 2}><StackPlus />Put on top</ContextMenuItem>}
@@ -338,7 +353,7 @@ type PanelId = (typeof PANELS)[number];
 /** A slider for a plain quantity, such as seconds. */
 const Amount = (a: { label: string; hint: string; value: number; min: number; max: number; show: string; onStart: () => void; onChange: (x: number) => void }) => <Slider {...a} step={1 / 30} />;
 
-const KEYS = [["Space", "Play or pause"], ["← →", "One frame, or one second with Shift"], ["S", "Split at the playhead"], ["T", "Add text"], ["Delete", "Remove what is selected"], ["⌘D", "Duplicate"], ["⌘C ⌘V", "Copy and paste at the playhead"], ["⌘Z ⇧⌘Z", "Undo and redo"], ["+ − 0", "Zoom the view in, out, fit"], ["Pinch ⌘Scroll", "Zoom the picture or the timeline"], ["⌘B", "Hide or show the footage"], ["M", "Mute the preview"], ["Esc", "Select nothing on top"]] as const;
+const KEYS = [["Space", "Play or pause"], ["← →", "One frame, or one second with Shift"], ["S", "Split at the playhead"], ["T", "Add text"], ["C", "Compare with the original"], ["Delete", "Remove what is selected"], ["⌘D", "Duplicate"], ["⌘C ⌘V", "Copy and paste at the playhead"], ["⌘Z ⇧⌘Z", "Undo and redo"], ["+ − 0", "Zoom the view in, out, fit"], ["Pinch ⌘Scroll", "Zoom the picture or the timeline"], ["⌘B", "Hide or show the footage"], ["M", "Mute the preview"], ["Esc", "Select nothing on top"]] as const;
 
 /** Zoom and position of a picture inside its box, with a word about sharpness. */
 function Zoomed({ s, clip, box, fit, still, onGrab, onChange }: { s: Pick<Shot, "zoom" | "focusX" | "focusY">; clip: Clip; box: [number, number]; fit: "fill" | "blur"; still?: boolean; onGrab: () => void; onChange: (x: Partial<Pick<Shot, "zoom" | "focusX" | "focusY">>) => void }) {
@@ -396,4 +411,11 @@ function useProxies(p: View, ids: string[], first: () => string[]) {
     while (running.current < 2 && queue.current.length) { running.current++; next().finally(() => { running.current--; }); }
   }, [key, p.slug]);
   return ready;
+}
+
+/** While comparing, moving the playhead to another shot compares that one. */
+function Follow({ head, from, seconds, onLeave }: { head: Playhead; from: number; seconds: number; onLeave: () => void }) {
+  const t = useTime(head), playing = usePlaying(head), away = !playing && (t < from - 0.01 || t >= from + seconds);
+  useEffect(() => { if (away) onLeave(); }, [away, t]);
+  return null;
 }
