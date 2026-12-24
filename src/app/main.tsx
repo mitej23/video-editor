@@ -2,6 +2,7 @@ import "@fontsource-variable/geist";
 import "@fontsource/eb-garamond/700.css";
 import "@fontsource/playfair-display/700.css";
 import "@fontsource/archivo-black/400.css";
+import "@fontsource/libre-caslon-condensed/latin-400.css";
 import "@fontsource/outfit/500.css";
 import "@fontsource/outfit/600.css";
 import "@fontsource/outfit/700.css";

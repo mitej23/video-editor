@@ -99,7 +99,7 @@ export async function list(): Promise<Summary[]> {
     for (const [f, o] of Object.entries(s.origins ?? {})) if (!o.of.startsWith("film:") && f.endsWith(".mp4") && await exists(path.join(HOME, slug, "Finished", f))) single.add(o.of);
     return { at: (await stat(file)).mtimeMs, s: { slug, name: s.name, clips: new Set(clips.filter((c) => c.kind === "video").map((c) => c.id)).size, photos: new Set(clips.filter((c) => c.kind === "photo").map((c) => c.id)).size, videos: (s.plan?.videos.length ?? 0) + single.size,
       cover: best?.id ?? null, from: days[0] ?? null, to: days.at(-1) ?? null, working: !!live.get(slug)?.stop, planned: !!s.guide,
-      shots: s.guide ? { got: s.guide.shots.filter(isGot).length, all: s.guide.shots.length } : null, films: (s.plan?.videos ?? []).map((v) => ({ id: v.id, title: v.title, seconds: lengthOf(v.shots), made: !!s.built[v.id]?.version || s.built[v.id]?.state === "done" })) } satisfies Summary };
+      shots: s.guide ? { got: s.guide.shots.filter(isGot).length, all: s.guide.shots.length } : null, films: (s.plan?.videos ?? []).map((v) => ({ id: v.id, title: v.title, aspect: v.aspect, seconds: lengthOf(v.shots), made: !!s.built[v.id]?.version || s.built[v.id]?.state === "done" })) } satisfies Summary };
   }));
   return all.filter((x) => x !== null).sort((a, b) => b.at - a.at).map((x) => x.s);
 }

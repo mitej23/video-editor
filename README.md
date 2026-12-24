@@ -68,7 +68,7 @@ Still frames of footage and references, what you type, dates, coordinates to abo
 
 ## The website
 
-`site/` holds the public pages: home, guide, examples and what's new. `npm run site` builds them into `site/dist` and shows them at http://localhost:4900. They are plain files with relative links, so they can be hosted anywhere. Pushing a change in `site/` to `main` publishes it to https://mitej23.github.io/video-editor/ (`.github/workflows/site.yml`). Words are in `site/pages.ts` and `site/content.ts`. The pictures and videos in `site/media` are the only media kept in this repository; they were made in the app from scenery clips. Add a note in `site/content.ts` when something new ships.
+`site/` holds the public pages: home, guide, examples and what's new. `npm run site` builds them into `site/dist` and shows them at http://localhost:4900. They are plain files with relative links, so they can be hosted anywhere. Pushing a change in `site/` to `main` publishes it to https://mitej23.github.io/video-editor/ (`.github/workflows/site.yml`). Words are in `site/pages.ts` and `site/content.ts`. The pictures and videos in `site/media` are the only media kept in this repository; they were made in the app from scenery clips. The film at the top is a recording of the real app, with its chapter times in `site/content.ts`. Design rules are in `.impeccable.md`, and ideas for later in `FEATURES.md`. Add a note in `site/content.ts` when something new ships.
 
 ## The interface
 

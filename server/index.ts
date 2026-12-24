@@ -130,7 +130,8 @@ app.get("/files/:slug/film/:id", async (req, res) => {
   const p = await open(req.params.slug); await p.scanning?.catch(() => {}); // finished videos are listed at the end of the first look through the folder
   const v = p.plan?.videos.find((x) => x.id === req.params.id), top = p.finished.filter((m) => m.of === `film:${v?.id}`).sort((a, b) => b.n! - a.n!)[0];
   if (!v) throw new UserError("That video is no longer in this trip.");
-  res.set("cache-control", "no-cache"); const wide = (id: string) => { const c = p.clips.find((x) => x.id === id); return c && c.width > c.height ? 5 : 0; }; // tall clips lose most of their picture in a wide cover
+  res.set("cache-control", "no-cache"); if (req.query.play) return void (top ? res.redirect(`/files/${p.slug}/finished/${top.id}`) : res.status(404).end());
+  const wide = (id: string) => { const c = p.clips.find((x) => x.id === id); return c && c.width > c.height ? 5 : 0; }; // tall clips lose most of their picture in a wide cover
   res.redirect(top ? `/files/${p.slug}/poster/${top.id}` : `/files/${p.slug}/thumb/${clipsOf(v).sort((a, b) => (p.notes[b]?.quality ?? 0) + wide(b) - (p.notes[a]?.quality ?? 0) - wide(a))[0]}`);
 });
 app.get("/files/:slug/video/:file", async (req, res) => {

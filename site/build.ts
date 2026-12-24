@@ -10,7 +10,7 @@ const HERE = import.meta.dirname, OUT = path.join(HERE, "dist"), FONTS = path.jo
 await rm(OUT, { recursive: true, force: true }); await mkdir(path.join(OUT, "fonts"), { recursive: true });
 await Promise.all([
   cp(path.join(HERE, "media"), path.join(OUT, "media"), { recursive: true }),
-  cp(path.join(FONTS, "archivo/files/archivo-latin-standard-normal.woff2"), path.join(OUT, "fonts/archivo.woff2")),
+  cp(path.join(FONTS, "../@fontsource/libre-caslon-condensed/files/libre-caslon-condensed-latin-400-normal.woff2"), path.join(OUT, "fonts/caslon.woff2")),
   cp(path.join(FONTS, "geist/files/geist-latin-wght-normal.woff2"), path.join(OUT, "fonts/geist.woff2")),
   ...["style.css", "site.js"].map(async (f) => writeFile(path.join(OUT, f), await readFile(path.join(HERE, f)))),
   ...pages.map((p) => writeFile(path.join(OUT, `${p.file}.html`), shell(p))),
