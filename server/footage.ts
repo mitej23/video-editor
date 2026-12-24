@@ -4,7 +4,7 @@ import path from "node:path";
 import { findBeat } from "../src/core/beats.ts";
 import { SAMPLE_SIDE } from "../src/core/match.ts";
 import type { Clip, Made, Song } from "../src/core/types.ts";
-import { ffmpeg, pool, run } from "./run.ts";
+import { ffmpeg, measure, pool, run } from "./run.ts";
 
 const VIDEO = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"]);
 const PHOTO = new Set([".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"]);
@@ -75,7 +75,8 @@ export async function scan(folder: string, work: string, known: Map<string, Clip
   const found = await pool(files.filter(kindOf), 6, async (file) => {
     const s = await stat(path.join(folder, file)), key = `${file}|${s.size}|${Math.round(s.mtimeMs)}`;
     try {
-      const item = known.get(key) ?? (kindOf(file) === "song" ? await readSong(folder, file) : await readClip(folder, work, file));
+      const had = known.get(key), usable = had && !("id" in had && had.kind === "photo" && !(await exists(stillPath(work, had.id)))); // a trip that was brought back has no working copies yet
+      const item = (usable ? had : null) ?? (kindOf(file) === "song" ? await readSong(folder, file) : await readClip(folder, work, file));
       if (!item || ("id" in item && item.kind === "video" && item.seconds < 0.5)) { ignored.push(`${file} (too short or no picture)`); return null; }
       seen.set(key, item);
       return item;
@@ -110,6 +111,23 @@ export const sheetTimes = (c: Clip) => {
 };
 
 /** A picture of the clip over time for Claude, and a thumbnail for the app. */
+const barsOf = new Map<string, Promise<string>>();
+/** The part of a reference inside its black bars, as an ffmpeg crop. Looks at the whole video, so one dark moment does not count as bars. */
+const inside = (c: Clip, src: string) => {
+  if (!barsOf.has(c.id)) barsOf.set(c.id, measure(["-i", src, "-an", "-vf", "fps=3,cropdetect=limit=30:round=2:reset=0"]).then((out) => {
+    const [, w, h, x, y] = (out.match(/crop=\d+:\d+:\d+:\d+/g)?.at(-1)?.match(/crop=(\d+):(\d+):(\d+):(\d+)/) ?? []).map(Number);
+    return w >= 64 && h >= 64 ? `crop=${w}:${h}:${x}:${y},` : "";
+  }).catch(() => ""));
+  return barsOf.get(c.id)!;
+};
+/** A moment of a reference, for showing what a planned shot should look like: a picture, or with `play` a short silent clip. */
+export async function momentOf(folder: string, work: string, c: Clip, at: number, seconds: number, play: boolean): Promise<string> {
+  if (c.kind === "photo") return stillPath(work, c.id);
+  const src = await proxy(folder, work, c), t = Math.max(0, Math.min(c.seconds - 0.1, at - 0.03)) /* the frame on screen at that time, not the next one */, size = `${await inside(c, src)}scale=900:900:force_original_aspect_ratio=decrease:force_divisible_by=2`, name = path.join(work, "moments", `${c.id}.${Math.round(at * 100)}`);
+  return play ? once(`${name}.${Math.round(seconds * 100)}.mp4`, (tmp) => ffmpeg(["-ss", at.toFixed(2), "-i", src, "-t", seconds.toFixed(2), "-an", "-vf", size, "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp]))
+    : once(`${name}.jpg`, (tmp) => ffmpeg(["-ss", t.toFixed(2), "-i", src, "-frames:v", "1", "-vf", size, "-q:v", "3", tmp]));
+}
+
 export async function sheet(folder: string, work: string, c: Clip, signal?: AbortSignal) {
   const dir = path.join(work, "sheets"), out = path.join(dir, `${c.id}.jpg`), thumb = path.join(dir, `${c.id}.thumb.jpg`);
   if ((await exists(out)) && (await exists(thumb))) return;

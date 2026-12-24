@@ -1,20 +1,34 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Clip } from "../src/core/types.ts";
 import { once, proxy, stillPath } from "./footage.ts";
 import { ffmpeg, measure } from "./run.ts";
 
+// Three by five dots a digit. The ffmpeg most people have cannot write text.
+const DIGITS: Record<string, number[]> = { "0": [7, 5, 5, 5, 7], "1": [2, 6, 2, 2, 7], "2": [7, 1, 7, 4, 7], "3": [7, 1, 7, 1, 7], "4": [5, 5, 7, 1, 1], "5": [7, 4, 7, 1, 7], "6": [7, 4, 7, 5, 7], "7": [7, 1, 1, 1, 1], "8": [7, 5, 7, 5, 7], "9": [7, 5, 7, 1, 7], ".": [0, 0, 0, 0, 2] };
+const DOT = 4, LABEL = [6 * 4 * DOT + DOT, 7 * DOT] as const;
+/** One small picture per time, white on black, as raw grey pixels. */
+export function timeLabels(times: number[]): Buffer {
+  const [w, h] = LABEL, out = Buffer.alloc(w * h * times.length);
+  times.forEach((t, i) => [...t.toFixed(2)].forEach((c, k) => DIGITS[c]?.forEach((bits, y) => { for (let x = 0; x < 3; x++) if (bits & (4 >> x)) for (let a = 0; a < DOT; a++) out.fill(255, i * w * h + ((y + 1) * DOT + a) * w + (1 + k * 4 + x) * DOT, i * w * h + ((y + 1) * DOT + a) * w + (2 + k * 4 + x) * DOT); })));
+  return out;
+}
+
 const COLS = 6, ROWS = 4, MOST = 96;
 /** Turns a reference into pictures Claude can read, with what can be measured: when the picture changes, and when sounds start. */
 export async function study(folder: string, work: string, c: Clip, signal?: AbortSignal): Promise<string> {
   const dir = path.join(work, "refs"); await mkdir(dir, { recursive: true });
-  const wide = c.width > c.height, tile = wide ? "300:-2" : "-2:400", name = (i: number) => `${c.id}.${i}.jpg`;
+  const wide = c.width > c.height, tile = wide ? "300:-2" : "-2:400", name = (i: number) => `${c.id}.t${i}.jpg`;
   if (c.kind === "photo") { await once(path.join(dir, name(1)), (tmp) => ffmpeg(["-i", stillPath(work, c.id), "-vf", "scale=1200:1200:force_original_aspect_ratio=decrease", "-q:v", "3", tmp], signal)); return `Picture: refs/${name(1)}`; }
   const src = await proxy(folder, work, c), gap = Math.max(0.2, c.seconds / MOST), count = Math.max(1, Math.floor(c.seconds / gap)), sheets = Math.ceil(count / (COLS * ROWS)), out: string[] = [];
   for (let i = 0; i < sheets; i++) {
     const from = i * COLS * ROWS * gap;
-    await once(path.join(dir, name(i + 1)), (tmp) => ffmpeg(["-ss", from.toFixed(3), "-i", src, "-vf", `fps=${(1 / gap).toFixed(5)}:start_time=0:round=up,scale=${tile},tile=${COLS}x${ROWS}:padding=6:color=white`, "-frames:v", "1", "-q:v", "3", tmp], signal));
-    out.push(`refs/${name(i + 1)}: frames from ${from.toFixed(1)} s, one every ${gap.toFixed(2)} s, ${COLS} to a row, left to right then down`);
+    await once(path.join(dir, name(i + 1)), async (tmp) => {
+      const labels = `${tmp}.gray`; await writeFile(labels, timeLabels(Array.from({ length: COLS * ROWS }, (_, k) => from + k * gap)));
+      try { await ffmpeg(["-ss", from.toFixed(3), "-i", src, "-f", "rawvideo", "-pix_fmt", "gray", "-s", LABEL.join("x"), "-r", "1", "-i", labels, "-filter_complex", `[0:v]fps=${(1 / gap).toFixed(5)}:start_time=0:round=up,scale=${tile},setpts=N/TB[a];[1:v]setpts=N/TB[b];[a][b]overlay=0:0:eof_action=pass,tile=${COLS}x${ROWS}:padding=6:color=white`, "-frames:v", "1", "-q:v", "3", tmp], signal); }
+      finally { await rm(labels, { force: true }); }
+    });
+    out.push(`refs/${name(i + 1)}: frames from ${from.toFixed(1)} s, one every ${gap.toFixed(2)} s, ${COLS} to a row, left to right then down. Each frame has its time in seconds printed in its top left corner; use those times rather than counting`);
   }
   const seen = await measure(["-i", src, "-an", "-vf", "scale=320:-2,select='gt(scene,0.12)',showinfo"], signal), cuts = [...seen.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]));
   const heard = c.audio ? await measure(["-i", src, "-vn", "-af", "silencedetect=noise=-38dB:d=0.12"], signal) : "", starts = [...heard.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]).toFixed(2));

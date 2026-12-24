@@ -1,18 +1,29 @@
 # Trip Studio
 
-Put everything you shot on a trip into one project. Claude watches it, decides which videos are worth making, and edits each one from start to finish.
+Plan what to film before a trip, then turn what you shot into finished videos and photos. It runs on your Mac, and Claude does the planning and the first edit.
 
+1. **Plan**: add reels you want to recreate, and get a list of shots to take, with how to take each one.
+2. **Videos**: Claude edits your footage into videos, which you can change on a timeline.
+3. **Photos**: colour photos one at a time or as a set.
+
+## Getting started
+
+You need macOS, Node 24, ffmpeg and [Claude Code](https://claude.com/claude-code), signed in. Pasting links to reels also needs [uv](https://docs.astral.sh/uv/).
+
+    git clone https://github.com/mitej23/video-editor.git && cd video-editor
+    npm install
     npm start        # then open http://localhost:4800
     npm test
 
-Needs macOS, ffmpeg and Claude Code (signed in). Projects live in `~/Movies/Trip Studio/<project>/`; finished videos are in its `Finished` folder.
+Make a project for a trip. Before it, open Plan. After it, add your footage, or copy it into the project's `Footage` folder. Projects live in `~/Movies/Trip Studio/<project>/`, outside this repository.
 
-## Two features, one project
+## Plan, videos and photos
 
-Each project folder keeps the two sides apart: `Footage` is what you shot, `Finished` is what the app made (`Films`, `Graded clips`). In the app, everything made sits with the video or photo it belongs to.
+Each project folder keeps things apart: `Footage` is what you shot, `References` is what you want to learn from, and `Finished` is what the app made (`Films`, `Graded clips`). In the app, everything made sits with the video or photo it belongs to.
 
 Nothing is overwritten. Saving a clip again or remaking a film adds a version; replaced films move to `Finished/Films/Earlier`. Versions of one video share a card, where they can be switched or played side by side.
 
+- **Plan**: before the trip. Add reels you want to make yourself and say where you are going; Claude studies how they were shot and lists the shots to take, each with steps, light and the moment of the reference that shows it. The plan is a list to tick off, with a page for each shot; the arrow keys turn the pages. Back home, "Check my footage" shows what you have for each shot and "Make the video" starts a new video from the plan and its references. Other videos never see the plan.
 - **Videos**: as many as you like per trip. Describe one to Claude, follow a reference, or start by hand; each opens in the video editor. A video can be a single clip; it opens in the same editor, and is saved at the size it was filmed until something is added to it. Each card leads to its versions, to watch and compare. Adding a video never changes the others; one you remove moves to Removed, where it can be brought back if it was ever made.
 - **Photos**: edit one in the photo editor, or colour many together and save full-size copies. Originals are never changed.
 
@@ -20,15 +31,19 @@ Colour is part of both editors rather than a section of its own. Each editor has
 
 Colours belong to the video or photo they were set in: recolouring a clip in one video never changes another, and each version remembers its own. A shot uses its own colours first, then the look for the whole trip, then the look of the whole video. Pictures added as colour references live in `References` and never appear in films.
 
+## Backups
+
+`server/backup.ts` keeps every trip outside the trips folder, in `~/Library/Application Support/Trip Studio/Backups`: the edits every few minutes and before anything large is replaced, and a copy of each footage, reference and finished file. On the Mac's own disk those copies share space with the originals until an original is deleted. The clock at the top of a trip goes back to an earlier save; a trip whose whole folder was deleted can be brought back from the first page. This does not protect against losing the Mac or its disk, so keep a copy elsewhere too.
+
 ## The editor
 
-Clicking a video opens it as a timeline. Drag shots to reorder them, pull their edges to trim, press S to split and T to add words. Click a clip in Footage to add it, or drag it to the timeline. Above the main row, clips stack in up to four layer rows, for small pictures, split screens and cutaways. Drag the picture to reframe it and pull a corner to zoom or resize. Pinch, or hold ⌘ and scroll, to zoom the view or the timeline. Right-click a shot or layer for its actions. Close the footage with the × on its panel or ⌘B, and bring it back with the Footage button at the top; the Shortcuts button lists the rest. Changes save as you go and play straight away from light copies; "Make new version" renders the film from the originals.
+Clicking a video opens it as a timeline. Drag shots to reorder them, pull their edges to trim, press S to split and T to add words. Click a clip in Footage to add it, or drag it to the timeline. Above the main row, clips stack in up to 8 layer rows, for small pictures, split screens and cutaways. Drag the picture to reframe it and pull a corner to zoom or resize. Pinch, or hold ⌘ and scroll, to zoom the view or the timeline. Right-click a shot or layer for its actions. Close the footage with the × on its panel or ⌘B, and bring it back with the Footage button at the top; the Shortcuts button lists the rest. Changes save as you go and play straight away from light copies; "Make new version" renders the film from the originals.
 
 Text, transitions, effects and named looks are listed once in `src/core/catalogue.ts`, organised after Remotion's public elements, effects and LUTs. The menus, the checks on Claude's plans and Claude's instructions all read that list, so an entry added there reaches all three. `src/core/overlay.ts` draws them for both the preview and the finished film. Remotion itself is not used. Subtitles from speech, maps, charts and 3D are not included.
 
 ## References
 
-Each version of a film can keep the reels, videos or pictures it was modelled on: the Ask tab in the editor for the next version, or under any finished version. Paste a link or add files. Making a version keeps its references with it, the next version starts with the same ones, and reopening an old version brings its own back. They are stored in `References`, can be used for colour matching, and never appear in films. Links are fetched by `server/link.ts` with yt-dlp (through `uvx`), without an account, so private posts do not work. "Redo it like this" has Claude study them (`server/refs.ts` makes contact sheets and measures picture changes and sound starts) and rebuild the edit; it stops before rendering, and the edit it replaced is kept in `prior` so the two can be switched.
+Each version of a film can keep the reels, videos or pictures it was modelled on: the Ask tab in the editor for the next version, or under any finished version. Paste a link or add files. Making a version keeps its references with it, the next version starts with the same ones, and reopening an old version brings its own back. They are stored in `References`, can be used for colour matching, and never appear in films. A plan has references of its own. Links are fetched by `server/link.ts` with yt-dlp (through `uvx`), without an account, so private posts do not work. "Redo it like this" has Claude study them (`server/refs.ts` makes contact sheets with the time printed on every frame, and measures picture changes and sound starts) and rebuild the edit; it stops before rendering, and the edit it replaced is kept in `prior` so the two can be switched.
 
 ## Fast reels
 
@@ -40,12 +55,16 @@ Each version of a film can keep the reels, videos or pictures it was modelled on
 
 ## How it works
 
+A plan comes from `scout` in `server/claude.ts`; `src/core/guide.ts` repairs it. A video is made like this:
+
 1. `server/footage.ts` reads the folder: dates, rough places, HDR, duplicates, song tempo, and a sheet of still frames per clip.
 2. `server/claude.ts` asks Claude Code for notes on every clip (kept, so clips are only watched once), then for a full edit plan.
 3. `src/core/plan.ts` repairs or drops anything in the plan that cannot be built, and moves cuts onto the beat.
 4. `server/make.ts` cuts, frames and grades each shot from the original, then HyperFrames renders `src/core/compose.ts`.
 
-Still frames, dates, coordinates to about 1 km, file names of songs and the project name go to Claude. Video files do not. HyperFrames usage reporting is turned off.
+## What leaves the Mac
+
+Still frames of footage and references, what you type, dates, coordinates to about 1 km, file names of songs and the project name go to Claude. Video files do not. HyperFrames usage reporting is turned off.
 
 ## The interface
 

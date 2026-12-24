@@ -1,4 +1,5 @@
 import config from "../vite.config.ts";
+import { keptEdits } from "./backup.ts";
 import { cutout } from "./person.ts";
 import express from "express";
 import { execFile } from "node:child_process";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createServer } from "vite";
 import { exists, kindOf, posterPath, proxy, sample, strip, wave } from "./footage.ts";
-import { HOME, addLook, exportClips, newVideo, copyVideo, dropVideo, revive, colourFor, setGrades, thumbOf, findClip, findMade, trashMade, addLink, setRefs, goBack, runCopy, setEdit, setGrade, setTripLook, build, change, create, direct, halt, list, open, publicView, refresh } from "./projects.ts";
+import { keepAll, lostTrips, restore, findShots, fromPlan, guideFrame, planShots, swapGuide, tickShot, HOME, addLook, exportClips, newVideo, copyVideo, dropVideo, revive, colourFor, setGrades, thumbOf, findClip, findMade, trashMade, addLink, setRefs, goBack, runCopy, setEdit, setGrade, setTripLook, build, change, create, direct, halt, list, open, publicView, refresh } from "./projects.ts";
 import { UserError } from "./run.ts";
 
 const PORT = Number(process.env.PORT ?? 4800), ROOT = path.resolve(import.meta.dirname, "..");
@@ -22,6 +23,10 @@ app.use("/api", (req, res, next) => { if (req.method === "GET" || req.get("x-tri
 
 app.get("/api/projects", async (_q, res) => { res.json(await list()); });
 app.post("/api/projects", json, async (req, res) => { res.json({ slug: await create(String(req.body?.name ?? "")) }); });
+app.get("/api/lost", async (_q, res) => { res.json(await lostTrips()); });
+app.post("/api/lost/:slug", json, async (req, res) => { await restore(req.params.slug, null); res.json({ ok: true }); });
+app.get("/api/projects/:slug/backups", async (req, res) => { res.json(await keptEdits((await open(req.params.slug)).slug)); });
+app.post("/api/projects/:slug/restore", json, async (req, res) => { res.json(publicView(await restore(req.params.slug as string, Number(req.body?.time) || 0))); });
 app.get("/api/projects/:slug", async (req, res) => { res.json(publicView(await open(req.params.slug))); });
 const act = (name: string, work: (p: Awaited<ReturnType<typeof open>>, body: any) => unknown) =>
   app.post(`/api/projects/:slug/${name}`, json, async (req, res) => { const p = await open(req.params.slug as string); await work(p, req.body ?? {}); res.json(publicView(p)); });
@@ -29,12 +34,17 @@ act("refresh", refresh);
 act("direct", (p, b) => direct(p, String(b.brief ?? ""), b.build === true));
 act("build", (p, b) => build(p, b.id ? String(b.id) : null));
 act("change", (p, b) => change(p, String(b.id), String(b.note ?? ""), b.draft === true));
-act("newvideo", (p, b) => newVideo(p, { wish: String(b.wish ?? ""), aspect: String(b.aspect ?? ""), byHand: b.byHand === true, clip: b.clip }));
+act("newvideo", (p, b) => newVideo(p, { wish: String(b.wish ?? ""), aspect: String(b.aspect ?? ""), byHand: b.byHand === true, clip: b.clip, plan: b.plan === true }));
 act("copyvideo", (p, b) => copyVideo(p, b.id));
 act("dropvideo", (p, b) => dropVideo(p, b.id));
 act("revive", (p, b) => revive(p, b.made));
 act("askcolour", (p, b) => colourFor(p, b.ids, String(b.wish ?? ""), b.film));
 act("grades", (p, b) => setGrades(p, b.grades));
+act("plan", (p, b) => planShots(p, String(b.wish ?? "")));
+act("planback", swapGuide);
+act("findshots", findShots);
+act("fromplan", fromPlan);
+act("tick", (p, b) => tickShot(p, b.id, b.got === true));
 act("stop", halt);
 act("edit", (p, b) => setEdit(p, String(b.id), b.video, b.snap === true, b.from, b.round));
 act("goback", (p, b) => goBack(p, String(b.id)));
@@ -70,6 +80,11 @@ app.get("/files/:slug/look/:id", async (req, res) => {
   const p = await open(req.params.slug), c = p.clips.find((x) => x.id === req.params.id), f = c && await thumbOf(p, c);
   if (!f) return res.redirect(`/files/${req.params.slug}/thumb/${encodeURIComponent(req.params.id)}`);
   res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
+});
+app.get("/files/:slug/wanted/:id", async (req, res) => {
+  const f = await guideFrame(await open(req.params.slug), req.params.id, req.query.play === "1");
+  if (!f) return void res.status(404).end();
+  res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow" });
 });
 app.get("/files/:slug/thumb/:id", async (req, res) => {
   const p = await open(req.params.slug);
@@ -121,4 +136,4 @@ app.use(["/api", "/files"], ((err, _q, res, _n) => {
 const vite = await createServer({ root: ROOT, configFile: false, ...config, appType: "spa",
   server: { middlewareMode: true, hmr: { port: PORT + 1, host: "127.0.0.1" } } });
 app.use(vite.middlewares);
-app.listen(PORT, "127.0.0.1", () => console.log(`Trip Studio: http://localhost:${PORT}`));
+app.listen(PORT, "127.0.0.1", () => { console.log(`Trip Studio: http://localhost:${PORT}`); keepAll().catch(console.error); });

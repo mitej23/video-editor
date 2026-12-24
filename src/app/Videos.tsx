@@ -65,19 +65,20 @@ function Card({ p, v, send }: { p: View; v: Video; send: Send }) {
 }
 
 /** Starting one more video. The ones already there are never touched. */
-export function NewVideo({ p, send, waiting }: { p: View; send: Send; waiting: boolean }) {
+export function NewVideo({ p, planned, send, waiting }: { p: View; planned: boolean; send: Send; waiting: boolean }) {
   const [wish, setWish] = useDraft(`${p.slug}.new`), [shape, setShape] = useState<Aspect | "any">("any"), ids = p.refs.new ?? [];
   const had = useRef(new Set(p.plan?.videos.map((v) => v.id))), several = useRef(false), off = !!p.work || waiting || !p.clips.length;
   // Opens the video as soon as it is there.
   useEffect(() => { const fresh = p.plan?.videos.find((v) => !had.current.has(v.id)); if (!fresh || p.work) return; setWish(""); location.replace(several.current ? `#/${p.slug}` : `#/${p.slug}/edit/${fresh.id}`); }, [p]);
-  const start = (byHand: boolean) => { several.current = false; send("/newvideo", { wish, aspect: shape === "any" ? "" : shape, byHand }); };
+  const start = (byHand: boolean) => { several.current = false; send("/newvideo", { wish, aspect: shape === "any" ? "" : shape, byHand, plan: planned }); };
   return <section className="newvideo">
     <div><Act asChild size="sm" className="-ml-2.5"><a href={`#/${p.slug}`}><ArrowLeft aria-hidden />Videos</a></Act></div>
+    {planned && <p>This video follows <a className="underline underline-offset-3" href={`#/${p.slug}/plan`}>your plan</a>. Add anything else you want below, or just start.</p>}
     <label htmlFor="wish">What should this video be?</label>
     <Textarea id="wish" rows={4} maxLength={1000} value={wish} onChange={(e) => setWish(e.target.value)} placeholder="A 20 second reel of just the boats and beaches, calm, with a title at the start" />
     <div className="grid gap-1.5"><span className="dim small">Shape</span><Choice className="w-fit [&>*]:flex-none" label="Shape" value={shape} options={[["any", "Claude decides"], ...(Object.entries(SHAPES) as [Aspect, string][])]} onChange={setShape} /></div>
     <div><h3>References</h3><References p={p} ids={ids} to={{ other: "new" }} version="this video" send={send} /></div>
-    <div className="row wrap"><Act variant="default" size="lg" disabled={off} onClick={() => start(false)}><Sparkle aria-hidden />{!wish.trim() && ids.length ? "Make it like the reference" : wish.trim() ? "Edit it for me" : "Surprise me"}</Act><Act size="lg" variant="secondary" disabled={off} onClick={() => start(true)}><Scissors aria-hidden />Start by hand</Act></div>
+    <div className="row wrap"><Act variant="default" size="lg" disabled={off} onClick={() => start(false)}><Sparkle aria-hidden />{planned && !wish.trim() ? "Make it from the plan" : !wish.trim() && ids.length ? "Make it like the reference" : wish.trim() ? "Edit it for me" : "Surprise me"}</Act><Act size="lg" variant="secondary" disabled={off} onClick={() => start(true)}><Scissors aria-hidden />Start by hand</Act></div>
     <p className="dim small">Claude's edit opens in the editor, and is rendered only when you say so. Small still frames, dates and rough locations are sent to Claude. The videos stay on this Mac.</p>
     <div className="suggest"><h3>Not sure what to make?</h3><p className="dim small">Claude can look through the whole trip and add a few videos worth making. The ones you have stay as they are.</p><Act className="mt-2" variant="secondary" disabled={off} onClick={() => { several.current = true; send("/direct", { brief: wish, build: false }); }}>Suggest some videos</Act></div>
   </section>;

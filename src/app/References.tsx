@@ -7,8 +7,8 @@ import type { Clip } from "../core/types.ts";
 import { nameOf, request } from "./api.ts";
 import { Act, Files, Menu } from "./kit.tsx";
 
-/** What the references belong to: a film's next version, a finished one, a picture, or something not started yet. */
-export type To = { film: string } | { made: string } | { photo: string } | { other: "new" | "photos" };
+/** What the references belong to: a film's next version, a finished one, a picture, something not started yet, or the plan for a trip. */
+export type To = { film: string } | { made: string } | { photo: string } | { other: "new" | "photos" | "plan" };
 type Send = (url: string, body?: unknown) => Promise<boolean>;
 
 /** The reels, videos and pictures something is modelled on. */

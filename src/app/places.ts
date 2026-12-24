@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 export const read = <T,>(key: string, rest: T): T => { try { return { ...rest, ...JSON.parse(localStorage.getItem(key) ?? "null") }; } catch { return rest; } };
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage is full or off: only the place is lost */ } };
 
-export type Section = "videos" | "photos";
+export type Section = "plan" | "videos" | "photos";
 type Places = { at: Partial<Record<Section, string>>; last: string; name: string };
 const NOWHERE: Places = { at: {}, last: "", name: "" };
 export const placesOf = (slug: string) => read<Places>(`trip.places.${slug}`, NOWHERE);
