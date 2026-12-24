@@ -8,7 +8,7 @@ import { byPlace, isGot, tidyGuide } from "../src/core/guide.ts";
 
 const home = process.env.TRIPS = await mkdtemp(path.join(tmpdir(), "guide-"));
 const { addLook, create, fromPlan, guideFrame, open, planShots, setRefs, swapGuide, tickShot } = await import("../server/projects.ts");
-after(() => rm(home, { recursive: true, force: true }));
+after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 const raw = { summary: "A short reel.", recipe: ["Open on the sea"], setup: [], look: ["Reflections"], shots: [
   { id: "", name: "Sea <wide>", kind: "video", place: "On the beach", what: "Waves.", how: ["Stand still"], light: "Evening", use: "Opening", hold: "tall", seconds: 900, count: 99, must: true, from: { ref: "aa", at: 99, seconds: 9 } },
   { id: "", name: "Food", kind: "photo", place: "Anywhere", what: "A plate.", how: [], light: "", use: "", hold: "sideways", seconds: 5, count: 1, must: false, from: { ref: "gone", at: 1, seconds: 1 } },

@@ -1,4 +1,4 @@
-import { ArrowLeft, FilmSlate, FolderOpen, Palette, Scissors, SquareSplitHorizontal, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, DownloadSimple, FilmSlate, FolderOpen, Palette, Scissors, SquareSplitHorizontal, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { View } from "../../server/projects.ts";
 import { explain } from "../core/explain.ts";
@@ -7,6 +7,7 @@ import type { Made } from "../core/types.ts";
 import { Button } from "@/components/ui/button";
 import { clock } from "./api.ts";
 import { Act, Choice, Confirm, Menu, Nothing } from "./kit.tsx";
+import { download } from "./Download.tsx";
 import { References } from "./References.tsx";
 import { SyncPlayer, type Source } from "./SyncPlayer.tsx";
 
@@ -89,7 +90,8 @@ function Versions({ p, stack, id, send }: { p: View; stack: Stack; id: string; s
               {open.grade && <p className="dim small">{does(open.id)}</p>}</>}</div>
         {main.key !== ORIGINAL && <>{isFilm && (open.video || (film && open === newest)) && <Act variant="default" onClick={() => (lost ? setSure("film") : reopen())} tip="Change this version's shots, text, sound and colour"><Scissors aria-hidden />{film ? "Open in editor" : "Bring back and edit"}</Act>}
           {!isFilm && source && open.grade && <Act variant="default" onClick={() => (unsaved ? setSure("colours") : reuse())} tip="Open this version's colours to make another one"><Palette aria-hidden />Edit from this version</Act>}
-          <Button variant="secondary" onClick={() => send("/reveal", { made: open.id })}><FolderOpen aria-hidden />Show in Finder</Button>
+          <Button variant="secondary" onClick={() => download(p.slug, open.id)}><DownloadSimple aria-hidden />Download</Button>
+          <Button variant="ghost" onClick={() => send("/reveal", { made: open.id })}><FolderOpen aria-hidden />Show in Finder</Button>
           <Act label={`Move ${label(open).toLowerCase()} to Trash`} disabled={!!p.work} onClick={() => setSure("trash")}><Trash /></Act></>}
       </div>}
       {!two && main.key !== ORIGINAL && isFilm && <section className="modelled"><h3>References</h3><References key={open.id} p={p} ids={open.refs ?? []} to={{ made: open.id }} version={label(open).toLowerCase()} send={send} /></section>}

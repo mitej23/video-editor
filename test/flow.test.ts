@@ -10,7 +10,7 @@ import { bare } from "../src/core/plan.ts";
 
 const home = process.env.TRIPS = await mkdtemp(path.join(tmpdir(), "trips-"));
 const { copyVideo, create, dropVideo, newVideo, open, refresh, setEdit, setGrades, setRefs, addLook, publicView } = await import("../server/projects.ts");
-after(() => rm(home, { recursive: true, force: true }));
+after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 const picture = (file: string, colour: string) => execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `color=${colour}:s=320x240`, "-frames:v", "1", file]);
 
 test("a trip holds many videos, and adding one never touches the others", async () => {
@@ -58,5 +58,7 @@ test("a clip saved by itself in an older project becomes a video, with its versi
   const q = await open(later), v = q.plan!.videos[0];
   assert.equal(q.plan!.videos.length, 1); assert.equal(v.title, "sea"); assert.equal(v.aspect, "16:9"); assert.ok(bare(v)); assert.equal(v.grades![c.id].grade.exposure, 0.3);
   assert.equal(q.finished[0].of, `film:${v.id}`); assert.deepEqual(publicView(q).stale, [], "it does not look changed");
+  // Stopping a new version halfway leaves the old file, which must still count as older than the edit.
+  const b = q.built[v.id]; b.state = "failed"; assert.deepEqual(publicView(q).stale, []); b.colours = "before"; assert.deepEqual(publicView(q).stale, [v.id]);
   assert.equal(JSON.parse(await readFile(path.join(two, ".studio", "project.json"), "utf8")).model, 2);
 });

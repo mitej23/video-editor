@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUUpLeft, CopySimple, DotsThree, FilmSlate, FolderOpen, Plus, Scissors, Sparkle, SquareSplitHorizontal, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowUUpLeft, CopySimple, DotsThree, DownloadSimple, FilmSlate, FolderOpen, Plus, Scissors, Sparkle, SquareSplitHorizontal, Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { View } from "../../server/projects.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -7,6 +7,7 @@ import { bare, clipsOf, lengthOf } from "../core/plan.ts";
 import type { Aspect, Clip, Video } from "../core/types.ts";
 import { api, clock, nameOf } from "./api.ts";
 import { Act, Choice, Confirm, Nothing } from "./kit.tsx";
+import { download } from "./Download.tsx";
 import { useDraft } from "./places.ts";
 import { References } from "./References.tsx";
 import { SyncPlayer } from "./SyncPlayer.tsx";
@@ -55,6 +56,7 @@ function Card({ p, v, send }: { p: View; v: Video; send: Send }) {
           <Act asChild><a href={href}><Scissors aria-hidden />Open in editor</a></Act>
           {(!b || b.state === "failed" || p.stale.includes(v.id)) && <Act disabled={!!p.work} onClick={act(() => send("/build", { id: v.id }))}><FilmSlate aria-hidden />{top ? "Make new version" : "Make this video"}</Act>}
           <Act onClick={act(() => send("/copyvideo", { id: v.id }))}><CopySimple aria-hidden />Duplicate</Act>
+          {top && <Act onClick={act(() => download(p.slug, top.id))}><DownloadSimple aria-hidden />Download {made.length > 1 ? `version ${top.n}` : ""}</Act>}
           {top && <Act onClick={act(() => send("/reveal", { made: top.id }))}><FolderOpen aria-hidden />Show in Finder</Act>}
           <Act disabled={!!p.work} onClick={act(() => setSure(true))}><Trash aria-hidden />Remove from trip</Act>
         </PopoverContent></Popover></div>

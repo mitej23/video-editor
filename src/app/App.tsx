@@ -9,6 +9,7 @@ import { Progress as Meter } from "@/components/ui/progress";
 import { api, clock, nameOf, request } from "./api.ts";
 import { Picture } from "./Picture.tsx";
 import { Backups, Lost } from "./Backups.tsx";
+import { useDownloads } from "./Download.tsx";
 import { Plan } from "./Plan.tsx";
 import { Photos } from "./Photos.tsx";
 import { Footage, NewVideo, Videos } from "./Videos.tsx";
@@ -95,6 +96,7 @@ function ProjectPage({ slug, tab, clipId }: { slug: string; tab: Tab; clipId: st
     addEventListener("focus", back);
     return () => { alive.current = false; removeEventListener("focus", back); };
   }, [load]);
+  useDownloads(p);
   const active = !!p && (!!p.work || p.scanning);
   useEffect(() => { if (!active) return; const t = setInterval(() => load(""), 1000); return () => clearInterval(t); }, [active, load]);
 

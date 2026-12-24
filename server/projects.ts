@@ -486,6 +486,6 @@ export async function lostTrips(): Promise<{ slug: string; name: string }[]> {
 export const halt = (p: Live) => p.stop?.abort();
 export const publicView = ({ known: _k, stop: _s, origins: _o, scanning, ...p }: Live) => ({ ...p, scanning: !!scanning,
   // Finished videos whose edit or clip colours have changed since.
-  stale: (p.plan?.videos ?? []).filter((v) => p.built[v.id]?.state === "done" && (p.built[v.id].colours !== coloursOf(p as unknown as Live, v) || (!!p.built[v.id].edit && p.built[v.id].edit !== editOf(v)))).map((v) => v.id) });
+  stale: (p.plan?.videos ?? []).filter((v) => (p.built[v.id]?.state === "done" || !!p.built[v.id]?.colours) && (p.built[v.id].colours !== coloursOf(p as unknown as Live, v) || (!!p.built[v.id].edit && p.built[v.id].edit !== editOf(v)))).map((v) => v.id) });
 export type View = ReturnType<typeof publicView>;
 export type { Notes };

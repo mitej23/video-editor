@@ -20,6 +20,7 @@ import { Playhead, Preview, type Hands, type LayerRow, type Shared, useTime, use
 import { Ask } from "./Ask.tsx";
 import { ClipCompare } from "./ClipCompare.tsx";
 import { CompareControl, Label, Wipe, type Comparing } from "./Compare.tsx";
+import { DownloadVideo } from "./Download.tsx";
 import { GradeTools, TOOLS, type ColourPanel } from "./GradeTools.tsx";
 import { noteSpot, spotOf } from "./places.ts";
 import { SAMPLES, TextLane, TextPanel, type TextRow } from "./TextTools.tsx";
@@ -196,6 +197,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey;
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); flush.current(); return; } // instead of the browser saving the page
       if (inControl(e)) return;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); twin(); }
@@ -244,7 +246,8 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
       <div className="viewer">
         <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}`}><ArrowLeft aria-hidden />Videos</a></Act><strong>{v.title || "Untitled"}</strong><span className="dim small" role="status">{done < needed.size ? `Preparing clips, ${done} of ${needed.size}` : saved ? "All changes saved" : "Saving…"}</span>
           <CompareControl value={comparing} onChange={compare} />
-          <div className="viewzoom" role="group" aria-label="Zoom the view"><Act label="Zoom out" tip="Zoom the view out" keys="−" size="icon-sm" onClick={() => zoomView(view.z / 1.25)}><Minus /></Act><Act size="sm" className="w-13 tabular-nums" tip="Fit the picture. You can also pinch, or hold ⌘ and scroll. This only changes your view." keys="0" onClick={() => setView({ z: 1, x: 0, y: 0 })}>{Math.round(view.z * 100)}%</Act><Act label="Zoom in" tip="Zoom the view in" keys="+" size="icon-sm" onClick={() => zoomView(view.z * 1.25)}><Plus /></Act></div></div>
+          <div className="viewzoom" role="group" aria-label="Zoom the view"><Act label="Zoom out" tip="Zoom the view out" keys="−" size="icon-sm" onClick={() => zoomView(view.z / 1.25)}><Minus /></Act><Act size="sm" className="w-13 tabular-nums" tip="Fit the picture. You can also pinch, or hold ⌘ and scroll. This only changes your view." keys="0" onClick={() => setView({ z: 1, x: 0, y: 0 })}>{Math.round(view.z * 100)}%</Act><Act label="Zoom in" tip="Zoom the view in" keys="+" size="icon-sm" onClick={() => zoomView(view.z * 1.25)}><Plus /></Act></div>
+          <DownloadVideo p={p} id={v.id} changed={changed} save={async () => { h.set(h.t, false); await flush.current(); }} send={send} /></div>
         <div className="screenbox" ref={stage}><div className="pan" data-two={comparing === "side"} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--vz": view.z } as CSSProperties}>{alone && <ClipCompare key={tonedClip.id} slug={p.slug} clip={tonedClip} piece={toned} from={layer ? layer.at : places[at].start} grade={mine?.grade ?? base} how={comparing} wipe={wipe} onWipe={setWipe} head={h} ready={ready.has(tonedClip.id)} muted={muted} effects={effects.current} />}
           {comparing !== "off" && <Follow head={h} from={layer ? layer.at : places[at].start} seconds={toned.seconds} onLeave={() => { const s = v.shots[Math.max(0, places.findLastIndex((x) => x.start <= h.t))]; setNoise(0); setWord(0); setOver(0); setPicked(s.key); }} />}
           {!alone && <>{comparing === "side" && <div className="half" inert><Preview from={shared} {...shows}><Label>Original</Label></Preview></div>}
@@ -353,7 +356,7 @@ type PanelId = (typeof PANELS)[number];
 /** A slider for a plain quantity, such as seconds. */
 const Amount = (a: { label: string; hint: string; value: number; min: number; max: number; show: string; onStart: () => void; onChange: (x: number) => void }) => <Slider {...a} step={1 / 30} />;
 
-const KEYS = [["Space", "Play or pause"], ["← →", "One frame, or one second with Shift"], ["S", "Split at the playhead"], ["T", "Add text"], ["C", "Compare with the original"], ["Delete", "Remove what is selected"], ["⌘D", "Duplicate"], ["⌘C ⌘V", "Copy and paste at the playhead"], ["⌘Z ⇧⌘Z", "Undo and redo"], ["+ − 0", "Zoom the view in, out, fit"], ["Pinch ⌘Scroll", "Zoom the picture or the timeline"], ["⌘B", "Hide or show the footage"], ["⌃`", "Hide or show the timeline"], ["M", "Mute the preview"], ["Esc", "Select nothing on top"]] as const;
+const KEYS = [["Space", "Play or pause"], ["← →", "One frame, or one second with Shift"], ["S", "Split at the playhead"], ["T", "Add text"], ["C", "Compare with the original"], ["Delete", "Remove what is selected"], ["⌘D", "Duplicate"], ["⌘C ⌘V", "Copy and paste at the playhead"], ["⌘Z ⇧⌘Z", "Undo and redo"], ["⌘S", "Save now. Changes also save by themselves"], ["+ − 0", "Zoom the view in, out, fit"], ["Pinch ⌘Scroll", "Zoom the picture or the timeline"], ["⌘B", "Hide or show the footage"], ["⌃`", "Hide or show the timeline"], ["M", "Mute the preview"], ["Esc", "Select nothing on top"]] as const;
 
 /** Zoom and position of a picture inside its box, with a word about sharpness. */
 function Zoomed({ s, clip, box, fit, still, onGrab, onChange }: { s: Pick<Shot, "zoom" | "focusX" | "focusY">; clip: Clip; box: [number, number]; fit: "fill" | "blur"; still?: boolean; onGrab: () => void; onChange: (x: Partial<Pick<Shot, "zoom" | "focusX" | "focusY">>) => void }) {

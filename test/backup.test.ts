@@ -7,7 +7,7 @@ import path from "node:path";
 
 const home = process.env.TRIPS = await mkdtemp(path.join(tmpdir(), "backup-"));
 const { create, dropVideo, list, lostTrips, newVideo, open, refresh, restore } = await import("../server/projects.ts"), { keepFiles, keptEdits } = await import("../server/backup.ts");
-after(() => rm(home, { recursive: true, force: true }));
+after(() => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 const trip = async (name: string) => { const p = await open(await create(name)), f = path.join(p.folder, "Footage", "a.jpg"); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=320x240", "-frames:v", "1", f]); await refresh(p); await newVideo(p, { wish: "", aspect: "", byHand: true }); await keepFiles(p.slug, p.folder); return { p, f }; };
 
 test("a removed video and deleted footage come back, and going back can be undone", async () => {

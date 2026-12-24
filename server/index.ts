@@ -115,7 +115,11 @@ app.get("/files/:slug/sample/:id", async (req, res) => {
   if (!c) return void res.status(404).end();
   res.type("application/octet-stream").send(await sample(p.folder, path.join(p.folder, ".studio"), c));
 });
-app.get("/files/:slug/finished/:id", async (req, res) => { res.sendFile(findMade(await open(req.params.slug), req.params.id).path, { dotfiles: "allow" }); });
+app.get("/files/:slug/finished/:id", async (req, res) => {
+  const m = findMade(await open(req.params.slug), req.params.id), { name, ext } = path.parse(m.path);
+  if (req.query.save) res.download(m.path, `${name}${(m.n ?? 1) > 1 && !/ v\d+$/.test(name) ? ` v${m.n}` : ""}${ext}`, { dotfiles: "allow" });
+  else res.sendFile(m.path, { dotfiles: "allow" });
+});
 app.get("/files/:slug/poster/:id", async (req, res) => {
   const p = await open(req.params.slug), f = posterPath(path.join(p.folder, ".studio"), findMade(p, req.params.id).id);
   res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
