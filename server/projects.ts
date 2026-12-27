@@ -2,15 +2,17 @@ import { mkdir, readdir, rename, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
+import { problems, settle } from "../src/core/check.ts";
 import { NEUTRAL, tidyGrade, toCube, type Grade } from "../src/core/grade.ts";
 import { lengthOf, clipsOf, flashes, lookToGrade, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
 import { SIZES, type Built, type Clip, type ClipGrade, type Notes, type Plan, type Project, type Song, type Summary, type Video } from "../src/core/types.ts";
 import { isGot, tidyGuide } from "../src/core/guide.ts";
-import { matchUp, scout, another as askAnother, colour as askColour, plan as askPlan, revise as askRevise, watch } from "./claude.ts";
+import { correct, matchUp, scout, another as askAnother, colour as askColour, plan as askPlan, revise as askRevise, watch } from "./claude.ts";
 import { keepEdits, keepFiles, keepLatest, keptAt, keptTrips, returnFiles } from "./backup.ts";
 import { momentOf, colouredThumb, exists, flashRun, listMade, readClip, saveJson, scan, sheet } from "./footage.ts";
+import { factsOf } from "./facts.ts";
 import { cleanLink, fetchLink } from "./link.ts";
-import { study } from "./refs.ts";
+import { measuredIn, study } from "./refs.ts";
 import { deliver, make, makeBare, readJson, savePhoto } from "./make.ts";
 import { Stopped, UserError, pool, run } from "./run.ts";
 
@@ -283,6 +285,21 @@ const withColours = (p: Live, v: Video, before?: Video): Video => { const { grad
 function addFilm(p: Live, v: Video, first = true) { const all = p.plan?.videos ?? []; p.plan = { summary: p.plan?.summary ?? "", videos: first ? [v, ...all] : [...all, v] }; }
 const filmOf = (p: Live, id: unknown) => { const v = p.plan?.videos.find((x) => x.id === id); if (!v) throw new UserError("That video is no longer in this trip."); return v; };
 
+/** Words that ask for the clips to be heard. */
+const VOICES = /\b(voices?|talk\w*|speak\w*|speech|say\w*|sounds?|audio|hear\w*)\b/i;
+/** Goes over an edit a model has just made: simple faults are repaired here, and what needs judgement goes back once. A draft is never lost to a failed correction. */
+async function goOver(p: Live, v: Video, wish: string, seen: string[], signal: AbortSignal): Promise<Video> {
+  const facts = await factsOf(p.folder, studio(p.slug), p.clips, signal), o = { ref: seen.length === 1 ? measuredIn(seen[0]) : undefined, facts, follows: seen.length > 0, voices: VOICES.test(wish) };
+  // A wish may ask for another length, so then the reference's own is no fault.
+  const weak = (x: Video) => problems(x, p.clips, facts, wish ? undefined : o.ref), draft = settle(v, p.clips, o), found = weak(draft);
+  if (!found.length) return draft;
+  try {
+    const raw = tidyVideo({ ...await correct(p, draft, wish, found, studio(p.slug), signal, seen), aspect: v.aspect }, p.clips, p.songs, v.id), next = raw && settle(raw, p.clips, o);
+    if (next && weak(next).length < found.length) return next;
+  } catch (e) { if (e instanceof Stopped || signal.aborted) throw e; console.error("The correction failed, so the first draft is used.", e); }
+  return draft;
+}
+
 /** Claude proposes videos for the trip. They join the ones already there, which are never touched. */
 export function direct(p: Live, brief: string, build: boolean) {
   if (!p.clips.length) throw new UserError("Add some footage first.");
@@ -290,9 +307,9 @@ export function direct(p: Live, brief: string, build: boolean) {
   start(p, async (signal) => {
     await watchAll(p, signal);
     p.work = { step: "planning", done: 0, total: 1 };
-    const next = tidyPlan(await askPlan(p, studio(p.slug), signal), p.clips, p.songs), made: Video[] = [];
+    const facts = await factsOf(p.folder, studio(p.slug), p.clips, signal), next = tidyPlan(await askPlan(p, studio(p.slug), signal), p.clips, p.songs), made: Video[] = [];
     if (!p.plan) p.plan = { summary: next.summary, videos: [] };
-    for (const v of next.videos) { const film = withColours(p, { ...v, id: freshId(p, v.title) }); addFilm(p, film, false); made.push(film); }
+    for (const v of next.videos) { const film = withColours(p, { ...settle(v, p.clips, { facts, voices: VOICES.test(p.brief) }), id: freshId(p, v.title) }); addFilm(p, film, false); made.push(film); }
     await save(p);
     if (build) await makeAll(p, made, signal);
   });
@@ -317,7 +334,7 @@ export async function newVideo(p: Live, o: { wish: string; aspect: string; byHan
     const seen: string[] = []; for (const c of refs) seen.push(await study(p.folder, studio(p.slug), c, signal));
     const raw = await askAnother(p, wish, aspect, studio(p.slug), signal, seen, o.plan ? p.guide : null), v = tidyVideo({ ...raw, ...(aspect && { aspect }) }, p.clips, p.songs, freshId(p, String(raw.title ?? "")));
     if (!v) throw new UserError("Claude's edit could not be built. Try wording it differently.");
-    await keep(v);
+    await keep(await goOver(p, v, wish, seen, signal));
   });
 }
 export async function copyVideo(p: Live, id: unknown) {
@@ -417,7 +434,7 @@ export function change(p: Live, id: string, note: string, draft = false) {
     const seen: string[] = [];
     for (const c of refs) seen.push(await study(p.folder, studio(p.slug), c, signal));
     const wish = like ? LIKE : note.trim().slice(0, 1000), base = p.plan!.videos.find((x) => x.id === id) ?? v;
-    const raw = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id), next = raw && withColours(p, raw, p.plan!.videos.find((x) => x.id === id) ?? base);
+    const raw = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id), next = raw && withColours(p, like ? await goOver(p, raw, "", seen, signal) : raw, p.plan!.videos.find((x) => x.id === id) ?? base);
     if (!next) throw new UserError("Claude's change could not be built. Try wording it differently.");
     p.prior[id] = { video: p.plan!.videos.find((x) => x.id === id) ?? base, n: (p.prior[id]?.n ?? 0) + 1 };
     p.plan!.videos = p.plan!.videos.map((x) => (x.id === id ? next : x));

@@ -110,6 +110,8 @@ export const sheetTimes = (c: Clip) => {
   return Array.from({ length: n }, (_, i) => (c.kind === "photo" ? 0 : (c.seconds * (i + 0.5)) / n));
 };
 
+/** The size of one frame on a sheet. */
+export const sheetSize = (c: Clip): [number, number] => (c.width > c.height ? [420, Math.round((420 * c.height) / c.width / 2) * 2] : [Math.round((420 * c.width) / c.height / 2) * 2, 420]);
 /** A picture of the clip over time for Claude, and a thumbnail for the app. */
 const barsOf = new Map<string, Promise<string>>();
 /** The part of a reference inside its black bars, as an ffmpeg crop. Looks at the whole video, so one dark moment does not count as bars. */
@@ -133,7 +135,7 @@ export async function sheet(folder: string, work: string, c: Clip, signal?: Abor
   if ((await exists(out)) && (await exists(thumb))) return;
   await mkdir(dir, { recursive: true });
   const times = sheetTimes(c), src = c.kind === "photo" ? stillPath(work, c.id) : path.join(folder, c.file), d = decode(c);
-  const [w, h] = c.width > c.height ? [420, Math.round((420 * c.height) / c.width / 2) * 2] : [Math.round((420 * c.width) / c.height / 2) * 2, 420];
+  const [w, h] = sheetSize(c);
   const parts = await pool(times, 2, async (t, i) => {
     const f = path.join(dir, `${c.id}.${i}.tmp.jpg`);
     await ffmpeg([...d.input, ...(c.kind === "photo" ? [] : ["-ss", t.toFixed(3)]), "-i", src, "-frames:v", "1", "-vf", `${d.filter},scale=${w}:${h},format=yuvj420p`, "-q:v", "3", f], signal);

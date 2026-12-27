@@ -169,6 +169,8 @@ export function tidyPlan(raw: Partial<Plan>, clips: Clip[], songs: Song[]): Plan
 }
 
 export const DISSOLVE = 0.5;
+/** Every film ends by fading to black over this many seconds, except a bare clip. */
+export const FADE = 0.6;
 /** Where each shot sits. A transition starts its shot early, over the end of the one before. */
 export function layout(shots: Shot[]) {
   let t = 0;

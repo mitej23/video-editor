@@ -1,5 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Measured } from "../src/core/check.ts";
 import type { Clip } from "../src/core/types.ts";
 import { once, proxy, stillPath } from "./footage.ts";
 import { ffmpeg, measure } from "./run.ts";
@@ -12,6 +13,12 @@ export function timeLabels(times: number[]): Buffer {
   const [w, h] = LABEL, out = Buffer.alloc(w * h * times.length);
   times.forEach((t, i) => [...t.toFixed(2)].forEach((c, k) => DIGITS[c]?.forEach((bits, y) => { for (let x = 0; x < 3; x++) if (bits & (4 >> x)) for (let a = 0; a < DOT; a++) out.fill(255, i * w * h + ((y + 1) * DOT + a) * w + (1 + k * 4 + x) * DOT, i * w * h + ((y + 1) * DOT + a) * w + (2 + k * 4 + x) * DOT); })));
   return out;
+}
+
+/** The numbers in a study of a video, for the checks. */
+export function measuredIn(study: string): Measured | undefined {
+  const seconds = Number(/Video, ([\d.]+) s/.exec(study)?.[1]), cuts = (/Measured picture changes at: ([\d., ]+)/.exec(study)?.[1] ?? "").split(", ").map(Number).filter((n) => n > 0);
+  return seconds > 0 ? { seconds, cuts } : undefined;
 }
 
 const COLS = 6, ROWS = 4, MOST = 96;

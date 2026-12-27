@@ -60,7 +60,12 @@ A plan comes from `scout` in `server/claude.ts`; `src/core/guide.ts` repairs it.
 1. `server/footage.ts` reads the folder: dates, rough places, HDR, duplicates, song tempo, and a sheet of still frames per clip.
 2. `server/claude.ts` asks Claude Code for notes on every clip (kept, so clips are only watched once), then for a full edit plan.
 3. `src/core/plan.ts` repairs or drops anything in the plan that cannot be built, and moves cuts onto the beat.
-4. `server/make.ts` cuts, frames and grades each shot from the original, then HyperFrames renders `src/core/compose.ts`.
+4. `src/core/check.ts` goes over an edit Claude has just made. `settle` repairs what has one right answer: a last picture that is not held, the same clip twice in a row, a title too wide, voices nobody asked for, the sound of hidden shots, and a cut-out person who leaves without the white flash. In a video that follows a reference, no clip is heard. In a flash sequence, signs and busy pictures move to after the title, and an almost empty picture gives its time to its neighbour. `problems` lists what needs judgement: strips that look alike, a cut-out person who is too small, a length far from the reference, a title on a black bar. Those go back to Claude once; if that fails, the first draft is kept. Edits made by hand, and changes asked for in words, are never touched.
+5. `server/make.ts` cuts, frames and grades each shot from the original, then HyperFrames renders `src/core/compose.ts`.
+
+`server/facts.ts` measures each clip once, on this Mac and without a model: its colour, how large the largest person is, where there is lettering and how much detail each part has (`native/frames.swift`) and where voices are heard (`native/voices.swift`). The results are kept in `.studio/facts` and are part of what Claude reads about each clip.
+
+The know-how is in skill files, `.agents/skills/<name>/SKILL.md`: watching footage, editing, following a reference, correcting a draft, colour, and planning a shoot. The app reads them into its prompts (`server/skills.ts`), and coding agents that support the open skill format can find the same files; `.claude/skills` is a link to them. `make-a-video` is the overview. Only `ask` in `server/claude.ts` knows that Claude Code is behind it.
 
 ## What leaves the Mac
 

@@ -24,3 +24,8 @@ References/
 # The website's own pictures and videos are the only media kept here
 !site/media/**
 site/dist/
+
+# Private notes for Claude, and raw research results that describe real footage
+CLAUDE.local.md
+.claude/settings.local.json
+research/private/
