@@ -1,8 +1,8 @@
 // Claude proposes; this file makes sure what gets built is always possible.
-import { COLOURS, EFFECTS, ENTRANCES, EXITS, TRACKS, TEXTS, TRANSITIONS } from "./catalogue.ts";
+import { COLOURS, EFFECTS, ENTRANCES, EXITS, STICKERS, TRACKS, TEXTS, TRANSITIONS, VOICES, kindInfo } from "./catalogue.ts";
 import { NEUTRAL, clamp, tidyGrade, type Grade } from "./grade.ts";
 import { SOUNDS } from "./sounds.ts";
-import { SIZES, STYLES, type Clip, type ClipGrade, type Layer, type Look, type Notes, type Piece, type Plan, type Shot, type Sound, type Song, type Text, type Video } from "./types.ts";
+import { SIZES, STYLES, type Clip, type ClipGrade, type Layer, type Look, type Notes, type Piece, type Plan, type Shot, type Sound, type Song, type Sticker, type Text, type Narration, type Video } from "./types.ts";
 
 const num = (v: unknown, lo: number, hi: number, fallback: number) => (Number.isFinite(v) ? clamp(v as number, lo, hi) : fallback);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -18,7 +18,7 @@ function tidyText(raw: Partial<Text>, total: number): Text | null {
   const words = text(raw.words, 90), start = num(raw.start, 0, Math.max(0, total - 0.5), 0);
   if (!words) return null;
   return { words, detail: text(raw.detail, 60), kind: one(TEXTS, raw.kind, "plain"), start: frame(start), seconds: Math.floor(num(raw.seconds, 0.5, Math.max(0.5, total - start), Math.min(3, total - start)) * FPS + 1e-6) / FPS,
-    x: num(raw.x, 0.05, 0.95, 0.5), y: num(raw.y, 0.05, 0.95, 0.4), size: num(raw.size, 0.5, 2.5, 1), colour: one(COLOURS, raw.colour, "white"), ...(text(raw.above, 60) && { above: text(raw.above, 60) }) };
+    x: num(raw.x, 0.05, 0.95, 0.5), y: num(raw.y, 0.05, 0.95, 0.4), size: num(raw.size, 0.5, raw.kind === "script" ? 4 : 2.5, 1), colour: one(COLOURS, raw.colour, "white"), ...(text(raw.above, 60) && { above: text(raw.above, 60) }), ...(num(raw.tilt, -180, 180, 0) && { tilt: num(raw.tilt, -180, 180, 0) }) };
 }
 
 function tidyRun(raw: Partial<Shot>, clips: Map<string, Clip>): { run: Piece[]; each: number } | null {
@@ -35,7 +35,7 @@ export function flashes(s: Pick<Shot, "run" | "each" | "seconds">): { piece: Pie
 }
 /** Every clip a film needs, once. */
 /** One clip and nothing else: no words, layers, music or movement. It is saved at the size it was filmed, and does not fade out. */
-export const bare = (v: Omit<Video, "id">) => { const s = v.shots[0]; return v.shots.length === 1 && !!v.untitled && !v.subtitle && !v.ending && !v.music && !v.bars && !v.texts.length && !v.layers.length && !v.sounds.length && !s.run && !s.caption && s.speed === 1 && s.zoom === 1 && s.move === "none" && s.effect === "none"; };
+export const bare = (v: Omit<Video, "id">) => { const s = v.shots[0]; return v.shots.length === 1 && !!v.untitled && !v.subtitle && !v.ending && !v.music && !v.bars && !v.texts.length && !v.layers.length && !v.sounds.length && !v.stickers?.length && !v.voice && !s.run && !s.caption && s.speed === 1 && s.zoom === 1 && s.move === "none" && s.effect === "none"; };
 /** The shape closest to a picture's own. */
 export const shapeOf = (c: Pick<Clip, "width" | "height">) => (Object.keys(SIZES) as (keyof typeof SIZES)[]).toSorted((a, b) => { const off = (k: keyof typeof SIZES) => Math.abs(Math.log(SIZES[k][0] / SIZES[k][1] / (c.width / c.height))); return off(a) - off(b); })[0];
 /** Keeps the colours of clips the video uses, in the order they appear. */
@@ -67,6 +67,25 @@ function tidySounds(raw: unknown, total: number): Sound[] {
     const k = SOUNDS[s.kind], at = frame(num(s.at, 0, Math.max(0, total - 0.1), 0));
     return [{ kind: s.kind, at, seconds: k.long ? num(s.seconds, 0.2, 10, k.seconds) : k.seconds, volume: num(s.volume, 0, 1, 0.6), every: num(s.every, 1 / FPS, 1, 2 / FPS) }];
   });
+}
+
+function tidyStickers(raw: unknown, clips: Map<string, Clip>, total: number): Sticker[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, 40).flatMap((s: Partial<Sticker>) => {
+    if (typeof s?.kind !== "string" || !Object.hasOwn(STICKERS, s.kind)) return [];
+    const k = kindInfo(s.kind), c = clips.get(String(s.clip)), at = frame(num(s.at, 0, Math.max(0, total - 0.3), 0)); if (k.clip && !c) return [];
+    return [{ kind: s.kind, at, seconds: Math.floor(num(s.seconds, 0.3, Math.max(0.3, total - at), Math.min(2, total - at)) * FPS + 1e-6) / FPS, x: num(s.x, 0, 1, 0.5), y: num(s.y, 0, 1, 0.5), size: num(s.size, 0.06, 1.2, 0.25), tilt: num(s.tilt, -360, 360, 0),
+      words: k.words === undefined ? "" : text(s.words, 40), colour: one(COLOURS, s.colour, s.kind === "arrow" ? "lilac" : "pink"), ...(k.clip && { clip: c!.id, start: c!.kind === "photo" ? 0 : num(s.start, 0, Math.max(0, c!.seconds - 0.1), 0) }) }];
+  });
+}
+
+export function tidyVoice(raw: Partial<Narration> | undefined, total: number): Narration | null {
+  const lines = (Array.isArray(raw?.lines) ? raw!.lines : []).slice(0, 60).flatMap((l) => {
+    const words = text(l?.words, 220); if (!/[\p{L}\p{N}]/u.test(words)) return [];
+    // What was measured about a spoken line is only kept when it is whole.
+    const spoken = typeof l.file === "string" && /^[0-9a-f]{16}$/.test(l.file) && Array.isArray(l.times) && l.times.length === words.split(" ").length && l.times.every(Number.isFinite);
+    return [{ words, at: num(l.at, 0, Math.max(0, total - 0.3), 0), seconds: spoken ? num(l.seconds, 0, 60, 0) : 0, times: spoken ? l.times : [], file: spoken ? l.file : "" }];
+  });
+  return lines.length ? { who: one(VOICES, raw!.who, "af_heart"), speed: num(raw!.speed, 0.8, 1.3, 1.1), captions: raw!.captions !== false, lines } : null;
 }
 
 /** Slow motion needs spare frames, or it stutters. */
@@ -151,6 +170,9 @@ export function tidyVideo(raw: Partial<Video>, clips: Clip[], songs: Song[], id:
   video.texts = (Array.isArray(raw.texts) ? raw.texts : []).slice(0, 40).map((t) => tidyText(t ?? {}, total)).filter((t) => t !== null);
   video.layers = tidyLayers(raw.layers, byId, total);
   video.sounds = tidySounds(raw.sounds, total);
+  const stickers = tidyStickers(raw.stickers, byId, total), voice = tidyVoice(raw.voice, total);
+  if (stickers.length) video.stickers = stickers;
+  if (voice) video.voice = voice;
   return { ...video, ...tidyGrades(raw.grades, video) };
 }
 

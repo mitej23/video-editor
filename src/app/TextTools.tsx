@@ -12,13 +12,14 @@ import { Slider } from "./controls.tsx";
 import { Act, Option, Pick, Tip, Words } from "./kit.tsx";
 import { useTime, type Playhead } from "./Preview.tsx";
 import { X0, settle } from "./Track.tsx";
+import { TurnControl, TurnHandle } from "./Turn.tsx";
 
 export type TextRow = Text & { key: number };
 const frame = (s: number) => Math.round(s * 30) / 30;
-export const SAMPLES: Record<TextKind, string> = { plain: "Your words here", pill: "Day one", words: "And then it rained", type: "7:18 am, still no fish", marker: "Worth the climb", underline: "The quiet side", circle: "Here", place: "Krabi", scramble: "Somewhere", message: "you have to see this" };
+export const SAMPLES: Record<TextKind, string> = { plain: "Your words here", pill: "Day one", words: "And then it rained", type: "7:18 am, still no fish", marker: "Worth the climb", underline: "The quiet side", circle: "Here", script: "Krabi", bubble: "what we did in", place: "Krabi", scramble: "Somewhere", message: "you have to see this" };
 
 /** One text on the picture. It is drawn and moved by the same code as the finished film. */
-export function Overlay({ t, v, head, on, onPick, onGrab, onPlace }: { t: TextRow; v: Video; head: Playhead; on: boolean; onPick: () => void; onGrab: () => void; onPlace: (x: number, y: number) => void }) {
+export function Overlay({ t, v, head, on, onPick, onGrab, onPlace, onTurn }: { onTurn: (tilt: number) => void; t: TextRow; v: Video; head: Playhead; on: boolean; onPick: () => void; onGrab: () => void; onPlace: (x: number, y: number) => void }) {
   const time = useTime(head), host = useRef<HTMLDivElement>(null), line = useRef<gsap.core.Timeline | null>(null), local = time - t.start;
   const shown = local >= 0 && local < t.seconds;
   const { html, tweens } = useMemo(() => drawText(t, `ov${t.key}`, v, typeOf(v)), [t, v.aspect, v.style]);
@@ -34,12 +35,13 @@ export function Overlay({ t, v, head, on, onPick, onGrab, onPlace }: { t: TextRo
   const drag = useRef<{ dx: number; dy: number; moved: boolean } | null>(null);
   const place = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const; };
   if (!shown) return null;
-  return <div ref={host} className="overtext" data-on={on} title="Drag to move"
+  return <><div ref={host} className="overtext" data-on={on} title="Drag to move"
     onPointerDown={(e) => { if (!e.isPrimary || !(e.target as HTMLElement).closest(".tx")) return; e.currentTarget.setPointerCapture(e.pointerId); head.set(head.t, false); const [x, y] = place(e); drag.current = { dx: t.x - x, dy: t.y - y, moved: false }; onPick(); }}
     onPointerMove={(e) => { const d = drag.current; if (!d || !e.isPrimary) return; const [x, y] = place(e), nx = Math.min(0.95, Math.max(0.05, x + d.dx)), ny = Math.min(0.95, Math.max(0.05, y + d.dy));
       if (!d.moved) { if (Math.hypot(nx - t.x, ny - t.y) < 0.008) return; d.moved = true; onGrab(); }
       onPlace(Math.abs(nx - 0.5) < 0.015 ? 0.5 : nx, ny); }} // settles in the middle
-    onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} />;
+    onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} />
+    {on && <TurnHandle host={host} x={t.x} y={t.y} tilt={t.tilt ?? 0} onGrab={onGrab} onTurn={onTurn} />}</>;
 }
 
 /** The text lane above the shots. */
@@ -78,8 +80,9 @@ export function TextPanel({ t, total, onAdd, onGrab, onChange, onCopy, onRemove,
     {t.kind === "scramble" && <Words label="Tiny line above" maxLength={60} value={t.above ?? ""} placeholder="Nothing" onFocus={onGrab} onChange={(e) => onChange({ above: e.target.value })} />}
     {(t.kind === "place" || t.kind === "scramble") && <Words label={t.kind === "scramble" ? "Tiny line below" : "Small line below"} maxLength={60} value={t.detail} placeholder="Nothing" onFocus={onGrab} onChange={(e) => onChange({ detail: e.target.value })} />}
     <Pick label="Style" value={t.kind} options={kinds.map(([k, e]) => [k, e.name] as const)} onChange={(kind) => { onGrab(); onChange({ kind }); }} />
-    <div className="my-2.5 flex items-center justify-between text-sm"><span>Colour</span><ToggleGroup type="single" spacing={1.5} aria-label="Colour" value={t.colour} onValueChange={(k) => { if (k) { onGrab(); onChange({ colour: k as keyof typeof COLOURS }); } }}>{Object.entries(COLOURS).map(([k, c]) => <Tip key={k} text={k[0].toUpperCase() + k.slice(1)}><ToggleGroupItem value={k} aria-label={k} className="swatch aria-checked:ring-2 aria-checked:ring-foreground aria-checked:ring-offset-2 aria-checked:ring-offset-background" style={{ background: c }} /></Tip>)}</ToggleGroup></div>
-    <Slider label="Size" hint="How big the words are" min={0.5} max={2.5} rest={1} value={t.size} onStart={onGrab} onChange={(size) => onChange({ size })} />
+    <div className="my-2.5 flex items-start justify-between gap-6 text-sm"><span className="pt-1.5">Colour</span><ToggleGroup type="single" spacing={1.5} className="flex-wrap justify-end" aria-label="Colour" value={t.colour} onValueChange={(k) => { if (k) { onGrab(); onChange({ colour: k as keyof typeof COLOURS }); } }}>{Object.entries(COLOURS).map(([k, c]) => <Tip key={k} text={k[0].toUpperCase() + k.slice(1)}><ToggleGroupItem value={k} aria-label={k} className="swatch aria-checked:ring-2 aria-checked:ring-foreground aria-checked:ring-offset-2 aria-checked:ring-offset-background" style={{ background: c }} /></Tip>)}</ToggleGroup></div>
+    <Slider label="Size" hint="How big the words are" min={0.5} max={t.kind === "script" ? 4 : 2.5} rest={1} value={t.size} onStart={onGrab} onChange={(size) => onChange({ size })} />
+    <TurnControl key={t.key} tilt={t.tilt ?? 0} onGrab={onGrab} onTurn={(tilt) => onChange({ tilt: tilt || undefined })} />
     {amount("Appears at", "When the words come in", t.start, 0, Math.max(0.1, total - t.seconds), `${t.start.toFixed(1)} s`, (start) => onChange({ start: frame(start) }))}
     {amount("Stays for", "How long the words are on screen", t.seconds, 0.5, Math.max(0.6, Math.min(20, total - t.start)), `${t.seconds.toFixed(1)} s`, (seconds) => onChange({ seconds: frame(seconds) }))}
     <Slider label="Left to right" hint="You can also drag the words on the picture" min={0.05} max={0.95} rest={0.5} value={t.x} onStart={onGrab} onChange={(x) => onChange({ x })} />

@@ -23,4 +23,15 @@ Then check that every section you kept is in your video, at its time, and that t
 
 What makes the opening stand out: when the strips are complete, the person flashes white for a moment and is gone (leave "flash", go 0.15), with a shutter sound on the flash and one click as each strip lands.
 Sound: set sound 0 on every shot and layer. A reel like this is carried by effects, or by a song. The clips' own sound brings in wind, engines and strangers' voices.
+When the reference talks (one changing word low in the picture is the sign of a voice), give the film a voice too:
+- Write the lines first, then cut the pictures to them. Say each line aloud in your head: its letters divided by 15, then by speed, is how many seconds it takes. Give its picture or pictures that long.
+- Start speaking at 0.1 s with a hook of under 50 letters. Then one short sentence for each stop, about something the picture shows. End with one line that asks for something small, such as saving the video. Together the lines fill about 85% of the film.
+- Use the traveller's own trip, in the first person. Never repeat the reference's sentences, and never invent places, prices, people's names or feelings. An outside name such as a town must fit the coordinates.
+- Keep y 0.74 to 0.85 free for the spoken words. Clips' sound stays at 0 or very low, 0.1, for waves or boats.
+When the reference looks like a scrapbook (cut-out objects, paper, handwriting):
+- Title: one place name in "script", size 2.6 to 3.4 on a tall film for up to seven letters, blush; a "bubble" line above it, starting left, at least 0.1 higher, and one below it, further right, tilt -5. The flourish of the first letter reaches far left and down, so keep x near 0.52 and stickers clear of it. 5 to 7 stickers in two groups, upper corners and just under the title, sizes 0.17 to 0.32, arriving from 0.2 s on. They all leave together with the title, on a cut.
+- Behind the title, change the picture about every 0.6 to 1 s.
+- Paper section: a cloth, then a print of the traveller at size 0.68 to 0.75 with tilt -8 to 8, a "bubble" word and an arrow whose head touches the print, then a postcard over it. All in stickers; the shot below them is hidden, so one plain shot will do. 3 to 5 s in all.
+- Cut-outs work best for one clear thing: a person near the camera, somebody on a scooter, a boat side on. Not for scenery, crowds or anything small. Use the traveller first and strangers never.
+- Stops: the name in "bubble", white, blush or pink, two short lines at most, exactly level (no tilt), placed where the picture is calm, at another spot at each stop. One cut-out or small picture at every second stop is enough.
 Colour: match the depth of the reference. A dark teal reel needs about exposure -0.15, contrast 0.25, saturation 1 and goldTeal 0.5; half of that looks washed out beside it.

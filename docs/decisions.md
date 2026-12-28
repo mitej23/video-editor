@@ -29,4 +29,6 @@ What was chosen and why, so it is not reopened by accident. Newest last. "User" 
 | **At most one automatic correction, by Sonnet, and only when a check fails** | A correction costs about as much as the edit itself, and most drafts need none. |
 | **No clip sound in videos that follow a reference** (user) | A stranger's shout ended up in a test video. Such reels are carried by effects or a song. Elsewhere, voices are silenced unless asked for. |
 | **The cut-out person must be large, match the reference's pose, and leave in a white flash** (user) | A tiny figure, or one who just disappears, is what made cheap edits look poor beside Opus. |
+| **The voice is Kokoro, on this Mac** (user) | Free, offline and open (Apache 2.0). The timed version of the model says when each word is spoken, so captions need no second tool. |
+| **Stickers come from the traveller's own clips first**, then a few public-domain photos | It is their trip, and the app can be given to others without asking anyone. |
 | **Haiku watches and Sonnet edits** (user, after seeing the second round) | Close to Opus once the checks and skills are in place, and cheaper. Colours and shot lists stay on Opus until compared. |

@@ -53,6 +53,16 @@ Each version of a film can keep the reels, videos or pictures it was modelled on
 - **Sounds**: `core/sounds.ts` makes every effect from scratch, for the preview and the film alike.
 - **Black bars**: `bars` keeps shots and layers inside a widescreen picture; `pictureSize()` gives its size. Texts still use the whole frame.
 
+## Scrapbook films and a voice
+
+- **Stickers**: `STICKERS` in the catalogue, drawn by `core/stickers.ts` for the preview and the film alike. They lie over the pictures and under the words. `native/subject.swift` cuts the main thing out of a clip with Apple's Vision, on this Mac; stills are kept in `.studio/stickers`. The food and flower photos in `stickers/` are in the public domain.
+- **Paper**: a print (black and white, wavy edge), a postcard, a ticket and a tartan cloth to lay them on are stickers too.
+- **Lettering**: "Flourished script" (Ballet) and "Round letters" (Comfortaa), both open fonts.
+- **Angle**: a selected text or sticker has a round handle on the picture (`app/Turn.tsx`). It settles when level, Shift moves in steps of 15 degrees, and a double-click straightens. The panel takes an exact angle.
+- **Unselecting**: a click beside the picture, on an empty part of it or of the timeline, or Esc. With nothing selected, Delete does nothing.
+- **Inside the frame**: `fit`, `clearOf` and `inside` in `core/check.ts` move the words and stickers of a new edit so that nothing runs over an edge or into the curls of a script title. What a person places by hand is left alone.
+- **Voice**: lines in `voice`, spoken by Kokoro on this Mac (`server/voice.ts`, `native/voice.py`). The first use needs uv and fetches about 500 MB, once, into `~/Library/Application Support/Trip Studio/voice`. It reports when each word starts, which times the words on screen. Lines are kept in `.studio/voice`. Clips, songs and effects get quieter while a film has a voice, and voices in clips are silenced. `prepare` in `server/projects.ts` speaks a new edit before the checks, so a line too long for its pictures is found. In the editor, the voice is under Video.
+
 ## How it works
 
 A plan comes from `scout` in `server/claude.ts`; `src/core/guide.ts` repairs it. A video is made like this:
@@ -60,7 +70,7 @@ A plan comes from `scout` in `server/claude.ts`; `src/core/guide.ts` repairs it.
 1. `server/footage.ts` reads the folder: dates, rough places, HDR, duplicates, song tempo, and a sheet of still frames per clip.
 2. `server/claude.ts` asks Claude Code for notes on every clip (kept, so clips are only watched once), then for a full edit plan.
 3. `src/core/plan.ts` repairs or drops anything in the plan that cannot be built, and moves cuts onto the beat.
-4. `src/core/check.ts` goes over an edit Claude has just made. `settle` repairs what has one right answer: a last picture that is not held, the same clip twice in a row, a title too wide, voices nobody asked for, the sound of hidden shots, and a cut-out person who leaves without the white flash. In a video that follows a reference, no clip is heard. In a flash sequence, signs and busy pictures move to after the title, and an almost empty picture gives its time to its neighbour. `problems` lists what needs judgement: strips that look alike, a cut-out person who is too small, a length far from the reference, a title on a black bar. Those go back to Claude once; if that fails, the first draft is kept. Edits made by hand, and changes asked for in words, are never touched.
+4. `src/core/check.ts` goes over an edit Claude has just made. `settle` repairs what has one right answer: a last picture that is not held, the same clip twice in a row, a title too wide, words that come late because soft transitions shorten the film, voices nobody asked for, the sound of hidden shots, and a cut-out person who leaves without the white flash. In a video that follows a reference, no clip is heard. In a flash sequence, signs and busy pictures move to after the title, and an almost empty picture gives its time to its neighbour. `problems` lists what needs judgement: strips that look alike, a cut-out person who is too small, a length far from the reference, a title on a black bar. Those go back to Claude once; if that fails, the first draft is kept. Edits made by hand, and changes asked for in words, are never touched.
 5. `server/make.ts` cuts, frames and grades each shot from the original, then HyperFrames renders `src/core/compose.ts`.
 
 `server/facts.ts` measures each clip once, on this Mac and without a model: its colour, how large the largest person is, where there is lettering and how much detail each part has (`native/frames.swift`) and where voices are heard (`native/voices.swift`). The results are kept in `.studio/facts` and are part of what Claude reads about each clip.

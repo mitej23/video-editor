@@ -13,6 +13,9 @@ import { momentOf, colouredThumb, exists, flashRun, listMade, readClip, saveJson
 import { factsOf } from "./facts.ts";
 import { cleanLink, fetchLink } from "./link.ts";
 import { measuredIn, study } from "./refs.ts";
+import { stuck } from "./sticker.ts";
+import { speak } from "./voice.ts";
+import { queue } from "../src/core/voices.ts";
 import { deliver, make, makeBare, readJson, savePhoto } from "./make.ts";
 import { Stopped, UserError, pool, run } from "./run.ts";
 
@@ -287,17 +290,29 @@ const filmOf = (p: Live, id: unknown) => { const v = p.plan?.videos.find((x) => 
 
 /** Words that ask for the clips to be heard. */
 const VOICES = /\b(voices?|talk\w*|speak\w*|speech|say\w*|sounds?|audio|hear\w*)\b/i;
+/** Speaks a new edit's lines, so their real length is known, and leaves out cut-outs of moments where nothing stands out. */
+async function prepare(p: Live, v: Video, signal: AbortSignal): Promise<Video> {
+  const { voice, stickers, ...rest } = v, work = studio(p.slug);
+  const good = await pool(stickers ?? [], 2, async (s) => { const c = s.kind === "cutout" ? p.clips.find((x) => x.id === s.clip) : null; if (!c) return true; try { await stuck(p.folder, work, c, s.start ?? 0, true, signal); return true; } catch (e) { if (e instanceof UserError) return false; throw e; } });
+  const kept = (stickers ?? []).filter((_, i) => good[i]);
+  let said = voice && await speak(work, voice, signal);
+  // A little faster when that is all it takes to fit.
+  if (said) { const needs = said.lines.reduce((n, l) => n + l.seconds + 0.08, 0), room = lengthOf(v.shots) - 0.3; if (needs > room && needs * said.speed <= room * 1.25) said = await speak(work, { ...said, speed: Math.min(1.25, said.speed * (needs / room) * 1.02) }, signal); }
+  return { ...rest, ...(kept.length && { stickers: kept }), ...(said && { voice: said }) };
+}
+const queued = (v: Video): Video => (v.voice ? { ...v, voice: { ...v.voice, lines: queue(v.voice.lines, lengthOf(v.shots)) } } : v);
+
 /** Goes over an edit a model has just made: simple faults are repaired here, and what needs judgement goes back once. A draft is never lost to a failed correction. */
 async function goOver(p: Live, v: Video, wish: string, seen: string[], signal: AbortSignal): Promise<Video> {
   const facts = await factsOf(p.folder, studio(p.slug), p.clips, signal), o = { ref: seen.length === 1 ? measuredIn(seen[0]) : undefined, facts, follows: seen.length > 0, voices: VOICES.test(wish) };
   // A wish may ask for another length, so then the reference's own is no fault.
-  const weak = (x: Video) => problems(x, p.clips, facts, wish ? undefined : o.ref), draft = settle(v, p.clips, o), found = weak(draft);
-  if (!found.length) return draft;
+  const weak = (x: Video) => problems(x, p.clips, facts, wish ? undefined : o.ref), draft = await prepare(p, settle(v, p.clips, o), signal), found = weak(draft);
+  if (!found.length) return queued(draft);
   try {
-    const raw = tidyVideo({ ...await correct(p, draft, wish, found, studio(p.slug), signal, seen), aspect: v.aspect }, p.clips, p.songs, v.id), next = raw && settle(raw, p.clips, o);
-    if (next && weak(next).length < found.length) return next;
+    const raw = tidyVideo({ ...await correct(p, draft, wish, found, studio(p.slug), signal, seen), aspect: v.aspect }, p.clips, p.songs, v.id), next = raw && await prepare(p, settle(raw, p.clips, o), signal);
+    if (next && weak(next).length < found.length) return queued(next);
   } catch (e) { if (e instanceof Stopped || signal.aborted) throw e; console.error("The correction failed, so the first draft is used.", e); }
-  return draft;
+  return queued(draft);
 }
 
 /** Claude proposes videos for the trip. They join the ones already there, which are never touched. */
@@ -309,7 +324,7 @@ export function direct(p: Live, brief: string, build: boolean) {
     p.work = { step: "planning", done: 0, total: 1 };
     const facts = await factsOf(p.folder, studio(p.slug), p.clips, signal), next = tidyPlan(await askPlan(p, studio(p.slug), signal), p.clips, p.songs), made: Video[] = [];
     if (!p.plan) p.plan = { summary: next.summary, videos: [] };
-    for (const v of next.videos) { const film = withColours(p, { ...settle(v, p.clips, { facts, voices: VOICES.test(p.brief) }), id: freshId(p, v.title) }); addFilm(p, film, false); made.push(film); }
+    for (const v of next.videos) { const film = withColours(p, { ...queued(await prepare(p, settle(v, p.clips, { facts, voices: VOICES.test(p.brief) }), signal)), id: freshId(p, v.title) }); addFilm(p, film, false); made.push(film); }
     await save(p);
     if (build) await makeAll(p, made, signal);
   });
@@ -434,7 +449,7 @@ export function change(p: Live, id: string, note: string, draft = false) {
     const seen: string[] = [];
     for (const c of refs) seen.push(await study(p.folder, studio(p.slug), c, signal));
     const wish = like ? LIKE : note.trim().slice(0, 1000), base = p.plan!.videos.find((x) => x.id === id) ?? v;
-    const raw = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id), next = raw && withColours(p, like ? await goOver(p, raw, "", seen, signal) : raw, p.plan!.videos.find((x) => x.id === id) ?? base);
+    const raw = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id), next = raw && withColours(p, like ? await goOver(p, raw, "", seen, signal) : queued(await prepare(p, raw, signal)), p.plan!.videos.find((x) => x.id === id) ?? base);
     if (!next) throw new UserError("Claude's change could not be built. Try wording it differently.");
     p.prior[id] = { video: p.plan!.videos.find((x) => x.id === id) ?? base, n: (p.prior[id]?.n ?? 0) + 1 };
     p.plan!.videos = p.plan!.videos.map((x) => (x.id === id ? next : x));

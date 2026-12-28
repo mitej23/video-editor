@@ -1,6 +1,7 @@
 // What the editor knows about a draft that its maker could not see. Plain code: no model and no harness, so whoever makes the edit is checked the same way.
 import { FADE, FPS, flashes, framing, layout, lengthOf, pictureSize } from "./plan.ts";
-import { SIZES, type Clip, type Layer, type Piece, type Shot, type Text, type Video } from "./types.ts";
+import { GAP } from "./voices.ts";
+import { SIZES, type Clip, type Layer, type Piece, type Shot, type Sticker, type Text, type Video } from "./types.ts";
 
 /** The average colour of a clip, 0 to 255 for red, green and blue. */
 export type Tone = [number, number, number];
@@ -70,7 +71,8 @@ function spread<T extends Shot | Layer>(s: T, was: string | null): T {
 
 /** Everything that fills the picture, when it is seen, and its shape. */
 const full = (v: Video) => { const at = layout(v.shots), [w, h] = pictureSize(v), over = v.layers.filter(covers); return [...v.shots.map((s, i) => ({ s: s as Shot | Layer, at: at[i].start, box: w / h, under: over.some((l) => l.at <= at[i].start + 0.05 && l.at + l.seconds >= at[i].start + s.seconds - 0.05) })), ...over.map((s) => ({ s: s as Shot | Layer, at: s.at, box: (s.w * w) / (s.h * h), under: false }))].filter((x) => !x.under); };
-const titled = (v: Video, from: number, to: number) => v.texts.some((t) => t.start < to - 0.05 && t.start + t.seconds > from + 0.05);
+/** Only the big scrambled title needs calm pictures. A small label often names the very sign it stands on. */
+const titled = (v: Video, from: number, to: number) => v.texts.some((t) => t.kind === "scramble" && t.start < to - 0.05 && t.start + t.seconds > from + 0.05);
 
 /** In flash sequences: a picture with nothing to see gives its time to its neighbour, and signs or busy pictures that would clash with a title change places with pictures shown after it. */
 function clear(v: Video, clips: Map<string, Clip>, facts: Map<string, Fact>): Video {
@@ -104,18 +106,48 @@ function hold(v: Video, clips: Map<string, Clip>, ref?: Measured): Video {
   return { ...v, shots: [...v.shots.slice(0, -1), { ...s, seconds: last.from / FPS }, { ...plain, ...last.piece, start: c.kind === "photo" ? 0 : Math.min(last.piece.start, c.seconds - 0.1 - seconds), seconds, transition: "cut", effect: "none" }] };
 }
 
-/** A scrambled title cannot wrap, so a long one is made smaller and kept inside the frame. Widths are close estimates. */
+/** How wide a letter is in each lettering, as a part of its size. Close estimates, on the safe side. */
+const LETTER = { editorial: 0.56, bold: 0.72, clean: 0.58, film: 0.52, wide: 0.82 };
+/** Script reaches this far above and below its middle, as a part of its size. */
+const CURL = [0.76, 0.62];
+/** Keeps words inside the frame: a line that cannot wrap is made smaller, and any text that would run over an edge is moved in. */
 function fit(t: Text, v: Video): Text {
-  if (t.kind !== "scramble") return t;
-  const [w, h] = SIZES[v.aspect], em = 78 * (Math.min(w, h) / 1080), wide = Math.max(t.words.length * (v.style === "wide" ? 0.82 : 0.75), Math.max(t.detail.length, t.above?.length ?? 0) * 0.27) * em / w;
-  const size = Math.max(0.5, Math.min(t.size, 0.92 / wide)), half = Math.min(0.5, (wide * size) / 2 + 0.02);
-  return { ...t, size, x: Math.min(1 - half, Math.max(half, t.x)) };
+  const [w, h] = SIZES[v.aspect], small = t.kind === "pill" || t.kind === "message" || t.kind === "place", em = (small ? 54 : 78) * (Math.min(w, h) / 1080), single = t.kind === "scramble" || t.kind === "script";
+  const each = small ? 0.58 : t.kind === "scramble" ? 0.82 : t.kind === "script" || t.kind === "bubble" ? 0.54 : LETTER[v.style], room = t.kind === "pill" || t.kind === "message" || t.kind === "circle" ? 1.7 : 0.4;
+  const wide = ((Math.max(t.words.length * each, Math.max(t.detail.length * (t.kind === "place" ? 0.62 : 1), t.above?.length ?? 0) * (t.kind === "place" ? 0.58 : 0.27)) + (single ? 0 : room)) * em) / w;
+  const size = single ? Math.max(0.5, Math.min(t.size, 0.92 / wide)) : t.size, half = Math.min(single ? 0.5 : 0.44, (wide * size) / 2 + 0.02), tall = (small ? 0.8 : 0.6) * em * size / h + 0.02;
+  return { ...t, size, x: Math.min(1 - half, Math.max(half, t.x)), y: Math.min(1 - tall, Math.max(tall, t.y)) };
+}
+/** Words above and below a script title keep clear of its curls. */
+function clearOf(t: Text, v: Video): Text {
+  const [w, h] = SIZES[v.aspect], em = 78 * (Math.min(w, h) / 1080), s = v.texts.find((x) => x.kind === "script" && x !== t && x.start < t.start + t.seconds && t.start < x.start + x.seconds);
+  if (!s || t.kind === "script") return t;
+  const up = t.y < s.y, gap = ((up ? CURL[0] : CURL[1]) * s.size + 0.5 * t.size) * em / h;
+  return Math.abs(t.y - s.y) >= gap ? t : { ...t, y: Math.min(0.95, Math.max(0.05, up ? s.y - gap : s.y + gap)) };
+}
+/** At most a sliver of a sticker may hang over the edge. */
+const inside = (s: Sticker, v: Video): Sticker => { if (s.kind === "cloth") return s; const [w, h] = SIZES[v.aspect], hang = 0.42, x = Math.min(0.5, s.size * hang), y = Math.min(0.5, (s.size * w * hang * (s.kind === "postcard" || s.kind === "ticket" ? 0.6 : 1)) / h); return { ...s, x: Math.min(1 - x, Math.max(x, s.x)), y: Math.min(1 - y, Math.max(y, s.y)) }; };
+
+/** A soft transition overlaps two shots, so the film gets shorter. A model times its words, layers and sounds as if it did not, and they come later and later. Each shot before a transition is made longer by the overlap, so every shot starts when the model meant it to. Left alone when the times already fit. */
+function steady(v: Video, clips: Map<string, Clip>): Video {
+  let t = 0; const meant = v.shots.map((s) => { const at = t; t += s.seconds; return at; }), real = layout(v.shots).map((x) => x.start), cues = [...v.texts.map((x) => x.start), ...v.layers.map((x) => x.at), ...v.sounds.map((x) => x.at), ...(v.stickers ?? []).map((x) => x.at), ...(v.voice?.lines ?? []).map((x) => x.at)];
+  const late = meant.map((x, i) => x - real[i]), moved = late.findIndex((x) => x > 0.05);
+  if (moved < 0) return v;
+  const off = (starts: number[]) => cues.filter((c) => c > real[moved] - 0.05).reduce((sum, c) => sum + Math.min(0.5, ...starts.map((x) => Math.abs(c - x))), 0);
+  if (off(meant) >= off(real)) return v;
+  const shots = v.shots.map((s) => ({ ...s }));
+  for (let i = 1; i < shots.length; i++) for (let n = 0; n < 4; n++) {
+    const gap = meant[i] - layout(shots)[i].start, was = shots[i - 1], c = clips.get(was.clip)!; if (gap < 0.02) break;
+    if (!was.run && c.kind === "video" && was.start + (was.seconds + gap) * was.speed > c.seconds - 0.1) { shots[i].transition = "cut"; break; } // The clip has nothing more to show.
+    was.seconds += gap;
+  }
+  return { ...v, shots };
 }
 
 /** Decides which clips are heard. Following a reference, none are: its sound is made of effects or music. Otherwise voices nobody asked for are silenced, and so is a shot hidden behind others. */
 function hush(v: Video, facts: Map<string, Fact>, o: { follows: boolean; voices: boolean }): Video {
   const at = layout(v.shots), hidden = (from: number, to: number) => { let t = from; for (const l of v.layers.filter(covers).sort((a, b) => a.at - b.at)) if (l.at <= t + 0.05) t = Math.max(t, l.at + l.seconds); return t >= to - 0.05; };
-  const mute = (s: Shot | Layer) => o.follows || (!o.voices && speaks(facts.get(s.clip), s));
+  const mute = (s: Shot | Layer) => (o.follows && !v.voice) || ((!o.voices || !!v.voice) && speaks(facts.get(s.clip), s));
   return { ...v, shots: v.shots.map((s, i) => (s.sound && (mute(s) || hidden(at[i].start, at[i].start + s.seconds)) ? { ...s, sound: 0 } : s)), layers: v.layers.map((l) => (l.sound && mute(l) ? { ...l, sound: 0 } : l)) };
 }
 
@@ -132,8 +164,10 @@ function highlight(v: Video): Video {
 
 /** Repairs what has one right answer. Only for edits a model has just made: what a person set by hand is never touched. */
 export function settle(v: Video, clips: Clip[], o: { ref?: Measured; facts?: Map<string, Fact>; follows?: boolean; voices?: boolean } = {}): Video {
+  v = steady(v, new Map(clips.map((c) => [c.id, c])));
   v = highlight(hush(v, o.facts ?? new Map(), { follows: !!o.follows, voices: !!o.voices }));
-  const layers = v.layers.map((l) => spread(l, null)), next = { ...v, layers, shots: [...v.shots], texts: v.texts.map((t) => fit(t, v)) };
+  const layers = v.layers.map((l) => spread(l, null)), next = { ...v, layers, shots: [...v.shots], texts: v.texts.map((t) => fit(t, v)), ...(v.stickers && { stickers: v.stickers.map((x) => inside(x, v)) }) };
+  next.texts = next.texts.map((t) => clearOf(t, next));
   next.shots.forEach((s, i) => { next.shots[i] = spread(s, before(next, i)); });
   const byId = new Map(clips.map((c) => [c.id, c]));
   return hold(o.facts ? clear(next, byId, o.facts) : next, byId, o.ref);
@@ -164,6 +198,9 @@ export function problems(v: Video, clips: Clip[], facts: Map<string, Fact>, ref?
   if (signs.size) out.push(`Signs or busy pictures behind the title make it hard to read: ${[...signs].join(", ")} s. Show those pictures after the title has gone, or use others.`);
   if (bare.size) out.push(`Almost nothing can be seen in: ${[...bare].join(", ")} s. Frame a part with something in it, with focusX and focusY, or use another clip.`);
   if (ref && Math.abs(total - ref.seconds) > Math.max(1, ref.seconds * 0.15)) out.push(`The film is ${f(total)} s long, but the reference is ${f(ref.seconds)} s.`);
+  const lines = v.voice?.lines.filter((l) => l.file) ?? [], needs = lines.reduce((n, l) => n + l.seconds + GAP, 0);
+  if (needs > total) out.push(`The voice needs ${f(needs)} s and the film is ${f(total)} s. Cut or shorten lines.`);
+  lines.forEach((l, i) => { const room = (lines[i + 1]?.at ?? total - 0.15) - l.at; if (l.seconds > room + 0.6) out.push(`The spoken line ${JSON.stringify(l.words)} takes ${f(l.seconds)} s but has ${f(room)} s before the next one, so what follows is spoken over the wrong pictures. Shorten it to about ${Math.floor((l.words.length * room) / l.seconds)} letters, or give its picture more time.`); });
   if (v.bars) for (const t of v.texts) if (t.kind === "scramble" && (t.y < 0.36 || t.y > 0.64)) out.push(`The title ${JSON.stringify(t.words)} is at y ${f(t.y)}, on a black bar. The picture runs from y 0.34 to 0.66.`);
   return out;
 }
@@ -173,5 +210,6 @@ export function timeline(v: Video): string {
   const total = lengthOf(v.shots), what = (s: Shot | Layer) => (s.run ? `flash sequence of ${flashes(s).length} pictures` : `${s.clip}, zoom ${s.zoom}`);
   return [...layout(v.shots).map((l, i) => `shot ${i + 1}: ${f(l.start)}-${f(l.start + l.seconds)} ${what(v.shots[i])}`),
     ...v.layers.map((l, i) => `layer ${i + 1} (track ${l.track}): ${f(l.at)}-${f(l.at + l.seconds)} ${what(l)}${l.person ? ", person cut out" : ""}, ${l.enter} over ${f(l.come)} s, ${l.leave} over ${f(l.go)} s`),
-    ...v.texts.map((t) => `text ${JSON.stringify(t.words)}: ${f(t.start)}-${f(t.start + t.seconds)}`), `fade to black: ${f(Math.max(0, total - FADE))}-${f(total)}`].join("\n");
+    ...v.texts.map((t) => `text ${JSON.stringify(t.words)}: ${f(t.start)}-${f(t.start + t.seconds)}`), ...(v.stickers ?? []).map((s) => `sticker ${s.kind}: ${f(s.at)}-${f(s.at + s.seconds)} at ${f(s.x)}, ${f(s.y)}, width ${f(s.size)}`), ...(v.voice?.lines ?? []).map((l) => `voice ${JSON.stringify(l.words)}: ${f(l.at)}-${f(l.at + l.seconds)}`),
+    `fade to black: ${f(Math.max(0, total - FADE))}-${f(total)}`].join("\n");
 }

@@ -14,7 +14,7 @@ export function notePlace(slug: string, section: Section, route: string, name: s
   const p = placesOf(slug); write(`trip.places.${slug}`, { at: { ...p.at, [section]: route }, last: name ? route : p.last, name: name || p.name });
 }
 
-export type Spot = { t: number; panel: string; kind: "shot" | "text" | "layer" | "sound"; index: number; view: { z: number; x: number; y: number }; zoom: number };
+export type Spot = { t: number; panel: string; kind: "shot" | "text" | "layer" | "sound" | "sticker"; index: number; view: { z: number; x: number; y: number }; zoom: number };
 export const spotOf = (slug: string, id: string) => read<Spot>(`trip.spot.${slug}.${id}`, { t: 0, panel: "shot", kind: "shot", index: 0, view: { z: 1, x: 0, y: 0 }, zoom: 1 });
 export const noteSpot = (slug: string, id: string, patch: Partial<Spot>) => write(`trip.spot.${slug}.${id}`, { ...spotOf(slug, id), ...patch });
 

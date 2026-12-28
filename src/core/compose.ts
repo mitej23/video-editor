@@ -1,6 +1,9 @@
 import { FADE, bare, layout, lengthOf, pictureSize } from "./plan.ts";
 import { OVERLAY_CSS, WIDE, arriving, entering, leaving, settles, drawEffect, drawText, esc } from "./overlay.ts";
+import { photoFile } from "./catalogue.ts";
+import { STICKER_CSS, drawSticker } from "./stickers.ts";
 import { SIZES, type Video } from "./types.ts";
+import { SAY_CSS, drawLine } from "./voices.ts";
 
 const FONTS = {
   editorial: { title: `"Playfair Display"`, weight: 700, spacing: "-0.02em", caps: "none", size: 1, stretch: "normal" },
@@ -41,6 +44,7 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = []): string {
   const tall = v.aspect === "9:16"; // apps cover the bottom and right of vertical video with buttons
   const u = Math.min(w, h) / 1080; // text scales with the short side
   const z = (n: number) => `z-index:${n}`;
+  const quiet = v.voice ? 0.35 : 1; // everything steps back while somebody is talking
   const tl: string[] = [], pic: string[] = [], body: string[] = [];
 
   v.shots.forEach((s, i) => {
@@ -55,7 +59,7 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = []): string {
     const a = s.sound > 0 ? sound[i] : null;
     if (a) {
       const from = Math.max(0, p.start - a.lead), to = Math.min(total, p.start + p.seconds + a.tail);
-      body.push(`<audio id="${id}-sound" src="assets/${id}.m4a" data-start="${from.toFixed(4)}" data-duration="${(to - from).toFixed(4)}" data-track-index="${5 + (i % 3)}" data-volume="${s.sound.toFixed(2)}" data-fade-in="${(a.lead * 2 || 0.08).toFixed(2)}" data-fade-out="${i === v.shots.length - 1 ? "1.20" : (a.tail * 2 || 0.08).toFixed(2)}"></audio>`);
+      body.push(`<audio id="${id}-sound" src="assets/${id}.m4a" data-start="${from.toFixed(4)}" data-duration="${(to - from).toFixed(4)}" data-track-index="${5 + (i % 3)}" data-volume="${(s.sound * quiet).toFixed(2)}" data-fade-in="${(a.lead * 2 || 0.08).toFixed(2)}" data-fade-out="${i === v.shots.length - 1 ? "1.20" : (a.tail * 2 || 0.08).toFixed(2)}"></audio>`);
     }
     if (p.overlap) tl.push(`tl.fromTo("#${id}-frame",${JSON.stringify(arriving(s.transition, 0))},{...${JSON.stringify(arriving(s.transition, 1))},duration:${p.overlap.toFixed(3)},ease:"none"},${p.start.toFixed(4)});`);
     if (s.move !== "none") {
@@ -74,10 +78,10 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = []): string {
     let when = end - l.go;
     for (const x of leaving(l.leave)) { const seconds = l.go * x.share; tl.push(`tl.fromTo("#${id}-frame",${JSON.stringify(x.from)},${JSON.stringify({ ...x.to, duration: +seconds.toFixed(4), ease: "none", immediateRender: false })},${when.toFixed(4)});`); when += seconds; }
     const a = l.sound > 0 ? over[i] : null;
-    if (a) body.push(`<audio id="${id}-sound" src="assets/${id}.m4a" data-start="${Math.max(0, l.at - a.lead).toFixed(4)}" data-duration="${(Math.min(total, end + a.tail) - Math.max(0, l.at - a.lead)).toFixed(4)}" data-track-index="${200 + i}" data-volume="${l.sound.toFixed(2)}" data-fade-in="${(a.lead * 2 || 0.08).toFixed(2)}" data-fade-out="${(a.tail * 2 || 0.08).toFixed(2)}"></audio>`);
+    if (a) body.push(`<audio id="${id}-sound" src="assets/${id}.m4a" data-start="${Math.max(0, l.at - a.lead).toFixed(4)}" data-duration="${(Math.min(total, end + a.tail) - Math.max(0, l.at - a.lead)).toFixed(4)}" data-track-index="${200 + i}" data-volume="${(l.sound * quiet).toFixed(2)}" data-fade-in="${(a.lead * 2 || 0.08).toFixed(2)}" data-fade-out="${(a.tail * 2 || 0.08).toFixed(2)}"></audio>`);
   });
 
-  v.sounds.forEach((s, i) => body.push(`<audio id="sound${i + 1}" src="assets/sound${i + 1}.wav" data-start="${s.at.toFixed(4)}" data-duration="${Math.min(s.seconds + 0.02, total - s.at).toFixed(4)}" data-track-index="${300 + i}" data-volume="${s.volume.toFixed(2)}"></audio>`));
+  v.sounds.forEach((s, i) => body.push(`<audio id="sound${i + 1}" src="assets/sound${i + 1}.wav" data-start="${s.at.toFixed(4)}" data-duration="${Math.min(s.seconds + 0.02, total - s.at).toFixed(4)}" data-track-index="${300 + i}" data-volume="${(s.volume * (v.voice ? 0.5 : 1)).toFixed(2)}"></audio>`));
 
   const card = (id: string, cls: string, start: number, seconds: number, html: string) => {
     body.push(`<div id="${id}" class="clip ${cls}" data-start="${start.toFixed(4)}" data-duration="${seconds.toFixed(4)}" data-track-index="3" style="${z(500)}"><div id="${id}-in">${html}</div></div>`);
@@ -91,7 +95,17 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = []): string {
     body.push(`<div id="${id}" class="clip over" data-start="${t.start.toFixed(4)}" data-duration="${Math.min(t.seconds, total - t.start).toFixed(4)}" data-track-index="${20 + i}" style="${z(510 + i)}">${d.html}</div>`);
     for (const w of d.tweens) tl.push(`tl.fromTo(${JSON.stringify(w.sel)},${JSON.stringify(w.from)},${JSON.stringify({ ...w.to, duration: w.seconds, ease: w.ease, ...(w.stagger && { stagger: w.stagger }) })},${(t.start + w.at).toFixed(4)});`);
   });
-  if (v.music) body.push(`<audio id="music" src="assets/music.m4a" data-start="0" data-duration="${total.toFixed(4)}" data-track-index="4" data-volume="0.85" data-fade-out="1.5"></audio>`);
+  const add = (id: string, start: number, seconds: number, track: number, layer: number, d: ReturnType<typeof drawText>) => {
+    body.push(`<div id="${id}" class="clip over" data-start="${start.toFixed(4)}" data-duration="${Math.min(seconds, total - start).toFixed(4)}" data-track-index="${track}" style="${z(layer)}">${d.html}</div>`);
+    for (const w of d.tweens) tl.push(`tl.fromTo(${JSON.stringify(w.sel)},${JSON.stringify(w.from)},${JSON.stringify({ ...w.to, duration: w.seconds, ease: w.ease, ...(w.stagger && { stagger: w.stagger }), immediateRender: w.at === 0 })},${(start + w.at).toFixed(4)});`);
+  };
+  v.stickers?.forEach((s, i) => { const file = photoFile(s.kind); add(`sticker${i + 1}`, s.at, s.seconds, 400 + i, 300 + i, drawSticker(s, `sticker${i + 1}-in`, v, `assets/${file ?? `sticker${i + 1}.png`}`)); });
+  v.voice?.lines.forEach((l, i) => {
+    if (!l.file) return;
+    body.push(`<audio id="line${i + 1}" src="assets/line${i + 1}.wav" data-start="${l.at.toFixed(4)}" data-duration="${Math.min(l.seconds, total - l.at).toFixed(4)}" data-track-index="${500 + i}" data-volume="1"></audio>`);
+    if (v.voice!.captions) add(`say${i + 1}`, l.at, l.seconds + 0.12, 700 + i % 2, 560, drawLine(l, `say${i + 1}-in`));
+  });
+  if (v.music) body.push(`<audio id="music" src="assets/music.m4a" data-start="0" data-duration="${total.toFixed(4)}" data-track-index="4" data-volume="${(0.85 * quiet).toFixed(2)}" data-fade-out="1.5"></audio>`);
   if (!bare(v)) tl.push(`tl.fromTo("#black",{opacity:0},{opacity:1,duration:${FADE},ease:"none"},${Math.max(0, total - FADE).toFixed(4)});`);
 
   return `<!doctype html>
@@ -101,9 +115,11 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = []): string {
 html,body{margin:0;background:#000}
 #root{position:relative;width:${w}px;height:${h}px;overflow:hidden;background:#000;color:#fff}
 @font-face{font-family:"Trip Wide";src:url(assets/wide.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%}
+@font-face{font-family:"Trip Script";src:url(assets/script.woff2) format("woff2")}
+@font-face{font-family:"Trip Round";src:url(assets/round.woff2) format("woff2");font-weight:700}
 #pic{position:absolute;overflow:hidden;z-index:1;left:0;top:${(h - ph) / 2}px;width:${pw}px;height:${ph}px}
 .frame,.over{position:absolute;inset:0}.frame{overflow:hidden}.lay{position:absolute;overflow:hidden}
-${OVERLAY_CSS}.frame video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+${OVERLAY_CSS}${STICKER_CSS}${SAY_CSS}.frame video{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
 .title,.caption{position:absolute;inset:0;display:flex;padding:${Math.round(h * 0.12)}px ${Math.round(w * (tall ? 0.15 : 0.1))}px ${Math.round(h * (tall ? 0.23 : 0.12))}px;box-sizing:border-box}
 .title{align-items:${v.aspect === "16:9" ? "flex-end" : "center"};justify-content:${v.aspect === "16:9" ? "flex-start" : "center"};text-align:${v.aspect === "16:9" ? "left" : "center"};background:linear-gradient(rgba(0,0,0,.12),rgba(0,0,0,.42))}
 .title.end{align-items:center;justify-content:center;text-align:center}

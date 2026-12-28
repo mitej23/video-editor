@@ -1,3 +1,6 @@
+import { STICKER_CSS } from "../core/stickers.ts";
+import { SAY_CSS } from "../core/voices.ts";
+import { SayOver, StickerOver, type StickerRow } from "./StickerTools.tsx";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { View } from "../../server/projects.ts";
 import { cards, titleSize, typeOf } from "../core/compose.ts";
@@ -76,14 +79,16 @@ function LayerBox({ p, v, l, clip, ready, slots, from }: { from?: { current: Sha
 }
 
 export type Hands = {
-  texts: TextRow[]; text: number; onText: (t: TextRow) => void; onPlaceText: (key: number, x: number, y: number) => void;
+  texts: TextRow[]; text: number; onText: (t: TextRow) => void; onPlaceText: (key: number, x: number, y: number) => void; onTurnText: (key: number, tilt: number) => void; onTurnSticker: (key: number, tilt: number) => void;
   layers: LayerRow[]; layer: number; onLayer: (l: LayerRow) => void; onChangeLayer: (key: number, patch: Partial<Layer>) => void;
+  stickers: StickerRow[]; sticker: number; onSticker: (s: StickerRow) => void; onPlaceSticker: (key: number, x: number, y: number) => void;
   shot: number; onShot: (i: number) => void; onChangeShot: (i: number, patch: Partial<Shot>) => void; onGrab: () => void;
 };
 /** Plays the edit live from light copies: cuts, layers, transitions, framing, colour, sound and text. */
 export function Preview({ p, v, head, ready, hands, muted, effects, share, from, children, stage }: { share?: { current: Shared | null }; from?: { current: Shared | null }; children?: ReactNode; stage?: RefObject<HTMLDivElement | null>; p: View; v: Video; head: Playhead; ready: Set<string>; hands: Hands; muted: boolean; effects: Effects }) {
   const [w, h] = SIZES[v.aspect], [pw, ph] = pictureSize(v), clips = useMemo(() => new Map(p.clips.map((c) => [c.id, c])), [p.clips]);
   const slots = useRef<[Slot, Slot]>([{ box: null, video: null, ok: false }, { box: null, video: null, ok: false }]).current, over = useRef(new Map<number, Slot>()).current;
+  const told = useRef(new Map<number, HTMLAudioElement>()).current; // the spoken lines
   if (share) share.current = { slots, over };
   const [held, setHeld] = useState<[number, number]>([0, 1]); // which shot each picture holds: the current one and its neighbour
   const [near, setNear] = useState(""); // layers on screen now or in a moment
@@ -94,7 +99,7 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
     let raf = 0, before = performance.now();
     const follow = (video: HTMLVideoElement, target: number, play: boolean, speed: number, sound: number) => {
       const off = Math.abs(video.currentTime - target);
-      video.volume = sound; video.muted = !!from || live.current.muted;
+      video.volume = live.current.v.voice ? sound * 0.35 : sound; video.muted = !!from || live.current.muted;
       if (video.playbackRate !== speed) video.playbackRate = speed;
       if (play) {
         if (off > (from ? 0.06 : 0.2) && !video.seeking) video.currentTime = target;
@@ -142,7 +147,9 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
       }
       if (from) return; // the original only watches: time, music and effects are kept by the coloured one
       effects.follow(t, head.playing && !muted, v.sounds);
-      const song = music.current;
+      for (const [i, sound] of told) { const l = v.voice?.lines[i]; if (!l) continue; const at = t - l.at, on = at >= 0 && at < l.seconds && head.playing; sound.muted = muted;
+        if (on) { if (Math.abs(sound.currentTime - at) > 0.15) sound.currentTime = at; if (sound.paused) sound.play().catch(() => {}); } else if (!sound.paused) sound.pause(); }
+      const song = music.current; if (song) song.volume = v.voice ? 0.3 : 0.85;
       if (song) {
         const target = v.musicStart + t;
         song.muted = muted;
@@ -163,9 +170,12 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
       {s.effect !== "none" && <div className={`fx fx-${s.effect}`} style={{ "--n": Math.round(s.seconds * 30) } as CSSProperties} />}</div>; })}
     {layers.map((l) => { const c = clips.get(l.clip); return c && soon.has(l.key) && <LayerBox from={from} key={l.key} p={p} v={v} l={l} clip={c} ready={ready} slots={over} />; })}
     {!from && <Grips v={v} head={head} clips={clips} hands={hands} />}</div>
-    <style>{OVERLAY_CSS}</style>
+    <style>{OVERLAY_CSS + STICKER_CSS + SAY_CSS}</style>
+    {hands.stickers.map((s) => <StickerOver key={s.key} s={s} slug={p.slug} v={v} head={head} on={s.key === hands.sticker} onPick={() => hands.onSticker(s)} onGrab={hands.onGrab} onPlace={(x, y) => hands.onPlaceSticker(s.key, x, y)} onTurn={(n) => hands.onTurnSticker(s.key, n)} />)}
+    {v.voice?.captions && v.voice.lines.map((l, i) => <SayOver key={i} l={l} i={i} head={head} />)}
     <Texts v={v} head={head} />
-    {hands.texts.map((t) => <Overlay key={t.key} t={t} v={v} head={head} on={t.key === hands.text} onPick={() => hands.onText(t)} onGrab={hands.onGrab} onPlace={(x, y) => hands.onPlaceText(t.key, x, y)} />)}
+    {hands.texts.map((t) => <Overlay key={t.key} t={t} v={v} head={head} on={t.key === hands.text} onPick={() => hands.onText(t)} onGrab={hands.onGrab} onPlace={(x, y) => hands.onPlaceText(t.key, x, y)} onTurn={(n) => hands.onTurnText(t.key, n)} />)}
+    {!from && v.voice?.lines.map((l, i) => l.file && <audio key={l.file + i} ref={(e) => { if (e) told.set(i, e); else told.delete(i); }} src={`/files/${p.slug}/voice/${l.file}`} preload="auto" />)}
     {song >= 0 && !from && <audio ref={music} src={`/files/${p.slug}/song/${song}`} preload="auto" />}
     {children}
   </div></div>;

@@ -2,7 +2,7 @@
 
 ## A safe way to work
 1. Work in a copy of the code when a change takes more than a moment: files saved here reach the user's open app at once.
-2. Run it against a copy of a trip: `TRIPS=/some/folder PORT=4810 npm start`. On the Mac's disk, `cp -c -R` copies a trip using almost no space.
+2. Run it against a copy of a trip: `TRIPS=/some/folder PORT=4810 npm start`. On the Mac's disk, `cp -c -R` copies a trip using almost no space. The standing test space is `~/Movies/Trip Studio Tests`: `TRIPS="$HOME/Movies/Trip Studio Tests" PORT=4810 npm start`. Every test video goes there, never beside the user's own.
 3. Look at the result in a real browser, and look at frames of a rendered film. Passing tests do not show whether a video looks right.
 4. Copy the change over, restart 4800 only when nothing is being made, and check the real trip still lists the same clips and finished videos.
 

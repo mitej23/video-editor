@@ -1,12 +1,14 @@
 import config from "../vite.config.ts";
 import { keptEdits } from "./backup.ts";
 import { cutout } from "./person.ts";
+import { stuck } from "./sticker.ts";
+import { speak, soundOf } from "./voice.ts";
 import express from "express";
 import { execFile } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { clipsOf } from "../src/core/plan.ts";
+import { clipsOf, tidyVoice } from "../src/core/plan.ts";
 import { pipeline } from "node:stream/promises";
 import { createServer } from "vite";
 import { exists, kindOf, posterPath, proxy, sample, strip, wave } from "./footage.ts";
@@ -101,6 +103,19 @@ const media = (name: string, make: typeof proxy) => app.get(`/files/:slug/${name
 media("proxy", proxy);
 media("strip", strip);
 media("cut", cutout);
+// A still or a cut-out for a sticker.
+app.get("/files/:slug/sticker/:id", async (req, res) => {
+  const p = await open(req.params.slug), c = findClip(p, req.params.id); if (!c) return void res.status(404).end();
+  const f = await stuck(p.folder, path.join(p.folder, ".studio"), c, Math.max(0, Math.min(c.seconds, Number(req.query.at) || 0)), req.query.cut === "1");
+  res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
+});
+app.get("/files/:slug/voice/:file", async (req, res) => {
+  const p = await open(req.params.slug); if (!/^[0-9a-f]{16}$/.test(req.params.file)) return void res.status(404).end();
+  const f = soundOf(path.join(p.folder, ".studio"), req.params.file); res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
+});
+// Speaks a video's lines and says how long each takes. Nothing is saved with the video here.
+app.post("/api/projects/:slug/speak", json, async (req, res) => { const p = await open(req.params.slug), v = tidyVoice(req.body?.voice, 600); res.json({ voice: v && await speak(path.join(p.folder, ".studio"), v) }); });
+app.use("/stickers", express.static(path.join(ROOT, "stickers")));
 app.get("/files/:slug/run", async (req, res) => {
   const f = await runCopy(await open(req.params.slug), String(req.query.d ?? ""));
   res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });

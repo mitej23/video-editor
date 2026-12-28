@@ -4,7 +4,8 @@ import type { View } from "../../server/projects.ts";
 import { EFFECTS, ENTRANCES, EXITS, LOOKS, PLACES, TRANSITIONS, type Effect, type Entrance, type Exit, type TextKind, type Transition } from "../core/catalogue.ts";
 import { MIN_SHOT, clipsOf, framing, freeTrack, layout, lengthOf, lookToGrade, pickFlashes, pictureSize, slowestFor } from "../core/plan.ts";
 import { SOUNDS, type SoundKind } from "../core/sounds.ts";
-import { SIZES, STYLES, type Aspect, type Clip, type ClipGrade, type Layer, type Look, type Shot, type Sound, type Text, type Video } from "../core/types.ts";
+import { queue } from "../core/voices.ts";
+import { SIZES, STYLES, type Aspect, type Clip, type ClipGrade, type Layer, type Look, type Shot, type Sound, type Sticker, type Text, type Video } from "../core/types.ts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
@@ -25,6 +26,9 @@ import { GradeTools, TOOLS, type ColourPanel } from "./GradeTools.tsx";
 import { noteSpot, spotOf } from "./places.ts";
 import { SAMPLES, TextLane, TextPanel, type TextRow } from "./TextTools.tsx";
 import { Track, type Row } from "./Track.tsx";
+import { STICKERS, kindInfo, type StickerKind } from "../core/catalogue.ts";
+import { STICKER_NAMES, StickerLane, StickerPanel, type StickerRow } from "./StickerTools.tsx";
+import { VoicePanel } from "./VoicePanel.tsx";
 
 type Send = (url: string, body?: unknown) => Promise<boolean>;
 export type AddClip = { current: ((id: string, top: boolean) => void) | null };
@@ -32,8 +36,8 @@ const frame = (s: number) => Math.round(s * 30) / 30;
 const STYLE_NAMES = { editorial: "Elegant", bold: "Bold", clean: "Clean", film: "Film", wide: "Wide" };
 const SHAPES: Record<Aspect, string> = { "9:16": "Vertical, for phones", "4:5": "Tall post", "16:9": "Widescreen" };
 let keyed = 0;
-type Edit = Omit<Video, "shots" | "texts" | "layers" | "sounds"> & { shots: Row[]; texts: TextRow[]; layers: LayerRow[]; sounds: SoundRow[] }; // each with a stable identity while things move about
-const strip = (v: Edit): Video => ({ ...v, shots: v.shots.map(({ key: _k, ...s }) => s), texts: v.texts.map(({ key: _k, ...t }) => t), layers: v.layers.map(({ key: _k, ...l }) => l), sounds: v.sounds.map(({ key: _k, ...s }) => s) });
+type Edit = Omit<Video, "shots" | "texts" | "layers" | "sounds" | "stickers"> & { stickers: StickerRow[]; shots: Row[]; texts: TextRow[]; layers: LayerRow[]; sounds: SoundRow[] }; // each with a stable identity while things move about
+const strip = (v: Edit): Video => ({ ...v, shots: v.shots.map(({ key: _k, ...s }) => s), texts: v.texts.map(({ key: _k, ...t }) => t), layers: v.layers.map(({ key: _k, ...l }) => l), sounds: v.sounds.map(({ key: _k, ...s }) => s), stickers: v.stickers.map(({ key: _k, ...s }) => s) });
 const named = (all: Record<string, { name: string }>) => Object.entries(all).map(([k, e]) => [k, e.name] as [string, string]);
 /** Replaces the shots, keeping each text and layer with the shot it started on. */
 function withShots(v: Edit, shots: Row[]): Edit {
@@ -46,12 +50,14 @@ function withShots(v: Edit, shots: Row[]): Edit {
   };
   const layers: LayerRow[] = [];
   for (const l of v.layers) { const [at, seconds] = shift(l.at, l.seconds), track = freeTrack(layers, at, seconds, l.track); layers.push({ ...l, at, seconds, track: track < 0 ? l.track : track }); }
-  return { ...v, shots, layers, texts: v.texts.map((t) => { const [start, seconds] = shift(t.start, t.seconds); return { ...t, start, seconds }; }), sounds: v.sounds.map((s) => ({ ...s, at: shift(s.at, s.seconds)[0] })) };
+  return { ...v, shots, layers, texts: v.texts.map((t) => { const [start, seconds] = shift(t.start, t.seconds); return { ...t, start, seconds }; }), sounds: v.sounds.map((s) => ({ ...s, at: shift(s.at, s.seconds)[0] })), stickers: v.stickers.map((s) => { const [at, seconds] = shift(s.at, s.seconds); return { ...s, at, seconds }; }),
+    ...(v.voice && { voice: { ...v.voice, lines: queue(v.voice.lines.map((l) => ({ ...l, at: shift(l.at, l.seconds)[0] })), total) } }) };
 }
 
 export function Editor({ p, video, send, adder, onError }: { p: View; video: Video; send: Send; adder: AddClip; onError: (m: string) => void }) {
   const [spot] = useState(() => spotOf(p.slug, video.id)); // where it was left
-  const [v, setV] = useState<Edit>(() => ({ ...video, shots: video.shots.map((s) => ({ ...s, key: ++keyed })), texts: video.texts.map((t) => ({ ...t, key: ++keyed })), layers: video.layers.map((l) => ({ ...l, key: ++keyed })), sounds: video.sounds.map((s) => ({ ...s, key: ++keyed })) }));
+  const [v, setV] = useState<Edit>(() => ({ ...video, shots: video.shots.map((s) => ({ ...s, key: ++keyed })), texts: video.texts.map((t) => ({ ...t, key: ++keyed })), layers: video.layers.map((l) => ({ ...l, key: ++keyed })), sounds: video.sounds.map((s) => ({ ...s, key: ++keyed })), stickers: (video.stickers ?? []).map((s) => ({ ...s, key: ++keyed })) }));
+  const [stick, setStick] = useState(() => (spot.kind === "sticker" ? v.stickers[spot.index]?.key ?? 0 : 0)); // the selected sticker
   const [noise, setNoise] = useState(() => (spot.kind === "sound" ? v.sounds[spot.index]?.key ?? 0 : 0)), effects = useRef<Effects>(null!); effects.current ??= new Effects(); // the selected sound effect
   useEffect(() => () => effects.current.close(), []);
   const [round] = useState(p.prior[video.id]?.n ?? 0), [adding, setAdding] = useState(false);
@@ -69,9 +75,9 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   const h = head.current, stage = useRef<HTMLDivElement>(null);
   // Notes where things are, so coming back finds them the same.
   useEffect(() => {
-    const [kind, index] = noise ? ["sound", v.sounds.findIndex((s) => s.key === noise)] as const : word ? ["text", v.texts.findIndex((s) => s.key === word)] as const : over ? ["layer", v.layers.findIndex((s) => s.key === over)] as const : ["shot", v.shots.findIndex((s) => s.key === picked)] as const;
+    const [kind, index] = stick ? ["sticker", v.stickers.findIndex((s) => s.key === stick)] as const : noise ? ["sound", v.sounds.findIndex((s) => s.key === noise)] as const : word ? ["text", v.texts.findIndex((s) => s.key === word)] as const : over ? ["layer", v.layers.findIndex((s) => s.key === over)] as const : ["shot", v.shots.findIndex((s) => s.key === picked)] as const;
     noteSpot(p.slug, video.id, { panel, kind, index: Math.max(0, index), view });
-  }, [panel, noise, word, over, picked, view, v]);
+  }, [panel, stick, noise, word, over, picked, view, v]);
   useEffect(() => {
     let due: ReturnType<typeof setTimeout> | undefined; const note = () => { due = undefined; noteSpot(p.slug, video.id, { t: h.t }); }, stop = h.subscribe(() => { due ??= setTimeout(note, 250); });
     return () => { stop(); if (due) { clearTimeout(due); note(); } };
@@ -105,7 +111,9 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   const change = (patch: Partial<Shot>, key = shot.key) => put(withShots(v, v.shots.map((s) => (s.key === key ? { ...s, ...patch } : s))));
   const step = (patch: Partial<Shot>) => { remember(); change(patch); };
   const film = (patch: Partial<Edit>) => put({ ...v, ...patch });
-  const select = (kind: "shot" | "text" | "layer" | "sound", key: number) => { setNoise(kind === "sound" ? key : 0); if (kind === "shot") setPicked(key); setWord(kind === "text" ? key : 0); setOver(kind === "layer" ? key : 0); setPanel(kind === "text" ? "text" : "shot"); };
+  const [idle, setIdle] = useState(false); // nothing is selected
+  const clear = () => { setIdle(true); setStick(0); setWord(0); setOver(0); setNoise(0); if (panel === "text") setPanel("shot"); };
+  const select = (kind: "shot" | "text" | "layer" | "sound" | "sticker", key: number) => { setIdle(false); setStick(kind === "sticker" ? key : 0); setNoise(kind === "sound" ? key : 0); if (kind === "shot") setPicked(key); setWord(kind === "text" ? key : 0); setOver(kind === "layer" ? key : 0); setPanel(kind === "text" ? "text" : "shot"); };
   const pick = (i: number) => { const s = v.shots[i]; if (!s) return; select("shot", s.key); if (h.t < places[i].start || h.t >= places[i].start + s.seconds) h.set(places[i].start + (places[i].overlap || 0) + 0.001, false); };
   const layer = v.layers.find((l) => l.key === over);
   const relayer = (patch: Partial<Layer>, key = over) => put({ ...v, layers: v.layers.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
@@ -133,6 +141,13 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
     const t: TextRow = from ? { ...from, key: ++keyed, y: Math.min(0.9, from.y + 0.08) } : { key: ++keyed, words: SAMPLES[kind], detail: kind === "place" ? p.name : "", kind, start, seconds: frame(Math.min(3, total - start)), x: low ? 0.36 : 0.5, y: low ? 0.68 : 0.42, size: 1, colour: kind === "marker" || kind === "circle" || kind === "underline" ? "sun" : "white" };
     put({ ...v, texts: [...v.texts, t] }); select("text", t.key); h.set(t.start + Math.min(1.3, t.seconds * 0.6), false);
   };
+  const sticker = v.stickers.find((s) => s.key === stick), restick = (patch: Partial<Sticker>, key = stick) => put({ ...v, stickers: v.stickers.map((s) => (s.key === key ? { ...s, ...patch } : s)) });
+  const pickSticker = (s: StickerRow) => { select("sticker", s.key); if (h.t < s.at || h.t >= s.at + s.seconds) h.set(s.at + Math.min(0.5, s.seconds * 0.6), false); };
+  const addSticker = (kind: StickerKind, from?: StickerRow) => {
+    const end = lengthOf(v.shots), at = frame(Math.max(0, Math.min(h.t, end - 0.5))), s0 = v.shots[Math.max(0, places.findLastIndex((x) => x.start <= at))], x0 = places[v.shots.indexOf(s0)].start, k = kindInfo(kind);
+    const s: StickerRow = from ? { ...from, key: ++keyed, x: Math.min(0.95, from.x + 0.06), y: Math.min(0.95, from.y + 0.04) } : { key: ++keyed, kind, at, seconds: frame(Math.min(3, end - at)), x: 0.5, y: 0.45, size: kind === "postcard" ? 0.8 : kind === "print" ? 0.6 : kind === "cutout" ? 0.45 : 0.25, tilt: kind === "arrow" || kind === "cloth" ? 0 : -6, words: k.words ?? "", colour: kind === "arrow" ? "lilac" : "pink", ...(k.clip && { clip: s0.clip, start: s0.start + (at - x0) * s0.speed }) };
+    remember(); put({ ...v, stickers: kind === "cloth" && !from ? [s, ...v.stickers] : [...v.stickers, s] }); select("sticker", s.key); };
+  const dropSticker = () => { remember(); put({ ...v, stickers: v.stickers.filter((s) => s.key !== stick) }); setStick(0); };
   const dropText = () => { remember(); put({ ...v, texts: v.texts.filter((t) => t.key !== word) }); setWord(0); };
   const pieceOf = (id: string): Shot | null => {
     const c = clips.get(id); if (!c) return null;
@@ -164,9 +179,9 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   const sound = v.sounds.find((s) => s.key === noise), resound = (patch: Partial<Sound>, key = noise) => put({ ...v, sounds: v.sounds.map((s) => (s.key === key ? { ...s, ...patch } : s)) });
   const dropSound = () => { remember(); put({ ...v, sounds: v.sounds.filter((s) => s.key !== noise) }); setNoise(0); };
   const pickSound = (s: SoundRow) => { select("sound", s.key); h.set(Math.min(total - 1 / 30, s.at), false); };
-  const copy = () => { copied.current = sound ? { sound } : text ? { text } : layer ? { layer } : { shot: strip({ ...v, shots: [shot] }).shots[0] }; };
+  const copy = () => { if (idle) return; copied.current = sound ? { sound } : text ? { text } : layer ? { layer } : { shot: strip({ ...v, shots: [shot] }).shots[0] }; };
   const paste = (c = copied.current, beside = false) => { if (c.sound) addSound(c.sound.kind, beside ? c.sound : { ...c.sound, at: h.t - c.sound.seconds }); else if (c.text) addText(c.text.kind, beside ? c.text : { ...c.text, start: frame(Math.min(h.t, lengthOf(v.shots) - 0.5)) }); else if (c.layer) addLayer(c.layer, beside ? c.layer.at + c.layer.seconds : h.t, c.layer.track, c.layer); else if (c.shot) insert(c.shot); };
-  const twin = () => { const keep = copied.current; copy(); paste(copied.current, true); copied.current = keep; };
+  const twin = () => { if (idle) return; if (sticker) return addSticker(sticker.kind, sticker); const keep = copied.current; copy(); paste(copied.current, true); copied.current = keep; };
   useEffect(() => () => { adder.current = null; }, [adder]);
   /** The pictures of a flash sequence still to come after a split. */
   const rest = (s: Pick<Shot, "run" | "each">, first: number) => { if (!s.run) return {}; const n = Math.round(first / s.each!) % s.run.length; return { run: [...s.run.slice(n), ...s.run.slice(0, n)] }; };
@@ -208,12 +223,12 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
       else if (e.key.toLowerCase() === "s") split();
       else if (e.key.toLowerCase() === "c") compare(comparing === "off" ? "side" : "off");
       else if (e.key.toLowerCase() === "t") { setWord(0); setOver(0); setPanel("text"); }
-      else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); if (noise) dropSound(); else if (word) dropText(); else if (over) dropLayer(); else remove(); }
+      else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); if (stick) dropSticker(); else if (noise) dropSound(); else if (word) dropText(); else if (over) dropLayer(); else if (!idle) remove(); }
       else if (e.key === "+" || e.key === "=") zoomView(view.z * 1.25);
       else if (e.key === "-") zoomView(view.z / 1.25);
       else if (e.key === "0") setView({ z: 1, x: 0, y: 0 });
       else if (e.key.toLowerCase() === "m") setMuted(!muted);
-      else if (e.key === "Escape") { setWord(0); setOver(0); setNoise(0); if (panel === "text") setPanel("shot"); }
+      else if (e.key === "Escape") clear();
       else if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); h.set(Math.max(0, Math.min(lengthOf(v.shots) - 1 / 30, h.t + ((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 30 : 1)) / 30)), false); }
     };
     addEventListener("keydown", key);
@@ -237,7 +252,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   // The selected layer or shot is what the colour tools change. A flash sequence has many clips, so it only follows the whole video.
   const toned = layer ?? shot, tonedClip = toned.run ? undefined : clips.get(toned.clip), all = clipsOf(plain), base = p.tripLook ?? lookToGrade(v.look), mine = tonedClip ? v.grades?.[tonedClip.id] ?? null : null, whole = tone === "whole" || !tonedClip;
   const alone = comparing !== "off" && !whole;
-  const still: Hands = { texts: v.texts, text: 0, onText: () => {}, onPlaceText: () => {}, layers: v.layers, layer: 0, onLayer: () => {}, onChangeLayer: () => {}, shot: -1, onShot: () => {}, onChangeShot: () => {}, onGrab: () => {} };
+  const still: Hands = { texts: v.texts, text: 0, onText: () => {}, onPlaceText: () => {}, layers: v.layers, layer: 0, onLayer: () => {}, onChangeLayer: () => {}, stickers: v.stickers, sticker: 0, onSticker: () => {}, onPlaceSticker: () => {}, onTurnText: () => {}, onTurnSticker: () => {}, shot: -1, onShot: () => {}, onChangeShot: () => {}, onGrab: () => {} };
   const shows = { p, v: plain, head: h, ready, muted, effects: effects.current, hands: still };
   const changed = p.stale.includes(v.id) || !saved, built = p.built[v.id], finished = p.finished.some((m) => m.of === `film:${v.id}`);
 
@@ -248,17 +263,18 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
           <CompareControl value={comparing} onChange={compare} />
           <div className="viewzoom" role="group" aria-label="Zoom the view"><Act label="Zoom out" tip="Zoom the view out" keys="−" size="icon-sm" onClick={() => zoomView(view.z / 1.25)}><Minus /></Act><Act size="sm" className="w-13 tabular-nums" tip="Fit the picture. You can also pinch, or hold ⌘ and scroll. This only changes your view." keys="0" onClick={() => setView({ z: 1, x: 0, y: 0 })}>{Math.round(view.z * 100)}%</Act><Act label="Zoom in" tip="Zoom the view in" keys="+" size="icon-sm" onClick={() => zoomView(view.z * 1.25)}><Plus /></Act></div>
           <DownloadVideo p={p} id={v.id} changed={changed} save={async () => { h.set(h.t, false); await flush.current(); }} send={send} /></div>
-        <div className="screenbox" ref={stage}><div className="pan" data-two={comparing === "side"} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--vz": view.z } as CSSProperties}>{alone && <ClipCompare key={tonedClip.id} slug={p.slug} clip={tonedClip} piece={toned} from={layer ? layer.at : places[at].start} grade={mine?.grade ?? base} how={comparing} wipe={wipe} onWipe={setWipe} head={h} ready={ready.has(tonedClip.id)} muted={muted} effects={effects.current} />}
+        <div className="screenbox" ref={stage} onPointerDown={(e) => { if (e.isPrimary && !e.button && !(e.target as HTMLElement).closest(".stage, button")) clear(); }}><div className="pan" data-two={comparing === "side"} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`, "--vz": view.z } as CSSProperties}>{alone && <ClipCompare key={tonedClip.id} slug={p.slug} clip={tonedClip} piece={toned} from={layer ? layer.at : places[at].start} grade={mine?.grade ?? base} how={comparing} wipe={wipe} onWipe={setWipe} head={h} ready={ready.has(tonedClip.id)} muted={muted} effects={effects.current} />}
           {comparing !== "off" && <Follow head={h} from={layer ? layer.at : places[at].start} seconds={toned.seconds} onLeave={() => { const s = v.shots[Math.max(0, places.findLastIndex((x) => x.start <= h.t))]; setNoise(0); setWord(0); setOver(0); setPicked(s.key); }} />}
           {!alone && <>{comparing === "side" && <div className="half" inert><Preview from={shared} {...shows}><Label>Original</Label></Preview></div>}
-          <div className="half"><Preview share={shared} stage={frame0} {...shows} hands={{ texts: v.texts, text: word, onText: pickText, onPlaceText: (key, x, y) => retext({ x, y }, key), layers: v.layers, layer: over, onLayer: pickLayer, onChangeLayer: (key, patch) => relayer(patch, key),
-          shot: at, onShot: (i) => { if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), onGrab: remember }} >
+          <div className="half"><Preview share={shared} stage={frame0} {...shows} hands={{ texts: v.texts, text: word, onText: pickText, onPlaceText: (key, x, y) => retext({ x, y }, key), layers: v.layers, layer: over, onLayer: pickLayer, onChangeLayer: (key, patch) => relayer(patch, key), stickers: v.stickers, sticker: stick, onSticker: pickSticker, onPlaceSticker: (key, x, y) => restick({ x, y }, key), onTurnText: (key, tilt) => retext({ tilt: tilt || undefined }, key), onTurnSticker: (key, tilt) => restick({ tilt }, key),
+          shot: idle ? -1 : at, onShot: (i) => { if (stick || word || over || noise) clear(); else if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), onGrab: remember }} >
             {comparing === "slider" && <><div className="before" inert style={{ clipPath: `inset(0 ${100 - wipe * 100}% 0 0)` }}><Preview from={shared} {...shows} /></div><Wipe at={wipe} stage={frame0} onChange={setWipe} /></>}{comparing === "side" && <Label>Your colours</Label>}</Preview></div></>}</div></div>
-        <Track v={v} p={p} zoom0={spot.zoom} onZoom={(zoom) => noteSpot(p.slug, video.id, { zoom })} clips={clips} places={places} head={h} picked={word || over || noise ? 0 : shot.key} over={over} ready={ready} muted={muted} onMute={() => setMuted(!muted)} onPick={pick} onLayer={pickLayer} onLayerChange={(key, patch) => relayer(patch, key)} onDropClip={dropClip} onMusic={() => setPanel("film")}
+        <Track v={v} p={p} zoom0={spot.zoom} onZoom={(zoom) => noteSpot(p.slug, video.id, { zoom })} clips={clips} places={places} head={h} onClear={clear} picked={idle || word || over || noise || stick ? 0 : shot.key} over={over} ready={ready} muted={muted} onMute={() => setMuted(!muted)} onPick={pick} onLayer={pickLayer} onLayerChange={(key, patch) => relayer(patch, key)} onDropClip={dropClip} onMusic={() => setPanel("film")}
           menu={<><ContextMenuItem onSelect={split}><Scissors />Split at the playhead<ContextMenuShortcut>S</ContextMenuShortcut></ContextMenuItem><ContextMenuItem onSelect={twin}><CopySimple />Duplicate<ContextMenuShortcut>⌘D</ContextMenuShortcut></ContextMenuItem>
             {layer ? <ContextMenuItem onSelect={lower}><StackMinus />Put in main row</ContextMenuItem> : <ContextMenuItem onSelect={lift} disabled={v.shots.length < 2}><StackPlus />Put on top</ContextMenuItem>}
             <ContextMenuItem onSelect={() => toColour()}><Palette />Colour</ContextMenuItem><ContextMenuSeparator /><ContextMenuItem variant="destructive" onSelect={layer ? dropLayer : remove} disabled={!layer && v.shots.length < 2}><Trash />Remove<ContextMenuShortcut>Delete</ContextMenuShortcut></ContextMenuItem></>}
           noises={v.sounds.length ? (pps, total, spots) => <SoundLane sounds={v.sounds} picked={noise} pps={pps} total={total} spots={spots} head={h} onPick={pickSound} onGrab={remember} onChange={(key, patch) => resound(patch, key)} /> : null}
+          stuck={v.stickers.length ? (pps, total, spots) => <StickerLane stickers={v.stickers} picked={stick} pps={pps} total={total} spots={spots} head={h} onPick={pickSticker} onGrab={remember} onChange={(key, patch) => restick(patch, key)} /> : null}
           lane={(pps, total, spots) => <TextLane texts={v.texts} picked={word} pps={pps} total={total} spots={spots} head={h} onPick={pickText} onGrab={remember} onChange={(key, patch) => retext(patch, key)} />} onMove={move}
           onTrim={(key, patch) => change(patch, key)} onGrab={remember}
           tools={<><Act label="Undo" keys="⌘Z" onClick={undo} disabled={!history.past.length}><ArrowCounterClockwise /></Act>
@@ -272,15 +288,20 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
                 <Option title="Six strips" text="Tall strips that snap in, then close to a line" disabled={v.layers.length > 34} onClick={addStrips} />
                 <Option title="Keep the person in front" text="Cuts them out of this shot, so layers pass behind" disabled={!!under().s.run || clips.get(under().s.clip)?.kind !== "video"} onClick={addPerson} />
                 <Option title="Scrambled title" text="Big wide letters that scramble into place" onClick={() => addText("scramble")} />
+                <PopoverTitle className="px-2.5 pt-3 pb-1.5">Stickers</PopoverTitle>
+                <Option title="Cut-out from this clip" text="The main thing in the picture, with a white edge" disabled={!!under().s.run} onClick={() => addSticker("cutout")} />
+                <div className="grid grid-cols-3">{STICKER_NAMES.filter(([k]) => k !== "cutout").map(([k, n]) => <Act key={k} className="justify-start" tip={STICKERS[k].use.split(/[.,:]/)[0]} disabled={!!kindInfo(k).clip && !!under().s.run} onClick={() => addSticker(k)}>{n}</Act>)}</div>
                 <PopoverTitle className="px-2.5 pt-3 pb-1.5">Sounds</PopoverTitle><div className="grid grid-cols-3">{SOUND_NAMES.map(([k, n]) => <Act key={k} className="justify-start" onClick={() => addSound(k)}>{n}</Act>)}</div></PopoverContent></Popover></>}
           onToggle={toggle} onFull={() => { setView({ z: 1, x: 0, y: 0 }); if (document.fullscreenElement) document.exitFullscreen(); else stage.current?.requestFullscreen(); }} />
       </div>
       <div className="inspector">
-        <Tabs value={panel} onValueChange={(x) => (x === "colour" ? toColour() : setPanel(x as PanelId))} className="panels"><TabsList className="mx-4 mt-3.5 w-auto shrink-0 [&>*]:px-1.5" aria-label="What to edit">{([["ask", "Ask"], ["shot", noise ? "Sound" : over ? "Layer" : "Shot"], ["text", "Text"], ["colour", "Colour"], ["film", "Video"]] as const).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}</TabsList>
+        <Tabs value={panel} onValueChange={(x) => (x === "colour" ? toColour() : setPanel(x as PanelId))} className="panels"><TabsList className="mx-4 mt-3.5 w-auto shrink-0 [&>*]:px-1.5" aria-label="What to edit">{([["ask", "Ask"], ["shot", stick ? "Sticker" : noise ? "Sound" : over ? "Layer" : "Shot"], ["text", "Text"], ["colour", "Colour"], ["film", "Video"]] as const).map(([id, label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}</TabsList>
         <TabsContent value={panel} className="scroll">
+          {panel === "shot" && sticker && <StickerPanel s={sticker} total={total} length={clips.get(sticker.clip ?? "")?.kind === "video" ? clips.get(sticker.clip!)!.seconds : 0} onGrab={remember} onChange={(x) => restick(x)} onCopy={twin} onRemove={dropSticker} onStep={() => { remember(); put({ ...v, stickers: [...v.stickers.filter((s) => s !== sticker), sticker] }); }} amount={(label, hint, value, min, max, show, on) => <Amount label={label} hint={hint} value={value} min={min} max={max} show={show} onStart={remember} onChange={on} />} />}
           {panel === "shot" && sound && <SoundPanel s={sound} total={total} effects={effects.current} onGrab={remember} onChange={(x) => resound(x)} onCopy={twin} onRemove={dropSound} amount={(label, hint, value, min, max, show, on) => <Amount label={label} hint={hint} value={value} min={min} max={max} show={show} onStart={remember} onChange={on} />} />}
           {panel === "shot" && layer && <LayerPanel p={p} v={v} l={layer} clip={clips.get(layer.clip)} what={p.notes[layer.clip]?.what ?? ""} aspect={v.aspect} onColour={toColour} onGrab={remember} onChange={(x) => relayer(x)} onStep={stepLayer} onCopy={twin} onLower={lower} onRemove={dropLayer} choose={choose} />}
-          {panel === "shot" && !layer && !sound && clip && <>
+          {panel === "shot" && idle && <p className="dim small">Nothing is selected. Click a shot, text, sticker or layer to change it.</p>}
+          {panel === "shot" && !idle && !layer && !sound && !sticker && clip && <>
             <div className="row shotname"><h3>Shot {at + 1} of {v.shots.length}</h3>
               <Act label="Move earlier" disabled={!at} onClick={() => move(at, at - 1)}><CaretLeft /></Act><Act label="Move later" disabled={at === v.shots.length - 1} onClick={() => move(at, at + 1)}><CaretRight /></Act></div>
             {!shot.run && <p className="dim small what">{p.notes[clip.id]?.what || nameOf(clip.file)}</p>}
@@ -322,6 +343,8 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             </>}
           </>}
           {panel === "film" && <>
+            <VoicePanel slug={p.slug} voice={v.voice} total={lengthOf(v.shots)} at={() => h.t} onChange={(voice) => { remember(); film({ voice }); }} onError={onError} />
+            <h3>The video</h3>
             {words("Title", v.title, 40, (title) => film({ title }))}
             {words("Under the title", v.subtitle, 60, (subtitle) => film({ subtitle }), "Nothing")}
             {words("Closing words", v.ending, 40, (ending) => film({ ending }), "Nothing")}

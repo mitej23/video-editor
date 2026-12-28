@@ -1,5 +1,6 @@
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { photoFile } from "../src/core/catalogue.ts";
 import { SPARE, compose, type Tails } from "../src/core/compose.ts";
 import { toCube, type Grade } from "../src/core/grade.ts";
 import { FPS, bare, clipsOf, flashes, lengthOf, lookToGrade, pictureSize } from "../src/core/plan.ts";
@@ -7,6 +8,8 @@ import { play, wav } from "../src/core/sounds.ts";
 import { SIZES, type Clip, type Layer, type Shot, type Video } from "../src/core/types.ts";
 import { BT709, decode, exists, stillPath } from "./footage.ts";
 import { matte } from "./person.ts";
+import { stuck } from "./sticker.ts";
+import { spoken } from "./voice.ts";
 import { ffmpeg, measure, pool, run } from "./run.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -61,6 +64,13 @@ export async function make(v: Video, clips: Clip[], folder: string, work: string
     await Promise.all([...parts, `${name}.txt`].map((x) => rm(path.join(assets, x), { force: true })));
   });
   await Promise.all(v.sounds.map((s, i) => writeFile(path.join(assets, `sound${i + 1}.wav`), wav(play(s)))));
+  await pool(v.stickers ?? [], 2, async (s) => {
+    const file = photoFile(s.kind), to = `sticker${v.stickers!.indexOf(s) + 1}.png`;
+    if (file) await copyFile(path.join(ROOT, "stickers", file), path.join(assets, file)); else if (s.clip) await copyFile(await stuck(folder, work, clipOf(s.clip), s.start ?? 0, s.kind === "cutout", signal), path.join(assets, to));
+  });
+  if (v.voice) { const files = await spoken(work, v.voice, signal); await Promise.all(files.map((x, i) => copyFile(x, path.join(assets, `line${i + 1}.wav`)))); }
+  await copyFile(path.join(ROOT, "node_modules/@fontsource/ballet/files/ballet-latin-400-normal.woff2"), path.join(assets, "script.woff2"));
+  await copyFile(path.join(ROOT, "node_modules/@fontsource/comfortaa/files/comfortaa-latin-700-normal.woff2"), path.join(assets, "round.woff2"));
   await copyFile(path.join(ROOT, "node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2"), path.join(assets, "wide.woff2"));
 
   if (v.music) await ffmpeg(["-ss", v.musicStart.toFixed(3), "-t", (lengthOf(v.shots) + 0.2).toFixed(3), "-i", path.join(folder, v.music), "-vn", "-c:a", "aac", "-b:a", "256k", path.join(assets, "music.m4a")], signal);

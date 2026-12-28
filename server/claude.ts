@@ -1,6 +1,6 @@
 import { personSize, timeline, toneName, type Fact } from "../src/core/check.ts";
 import { FADE } from "../src/core/plan.ts";
-import { COLOURS, EFFECTS, ENTRANCES, EXITS, TRACKS, TEXTS, TOOLKIT, TRANSITIONS } from "../src/core/catalogue.ts";
+import { COLOURS, EFFECTS, ENTRANCES, EXITS, STICKERS, TRACKS, TEXTS, TOOLKIT, TRANSITIONS, VOICES } from "../src/core/catalogue.ts";
 import { SOUNDS } from "../src/core/sounds.ts";
 import { STYLES, type Clip, type Guide, type Notes, type Plan, type Project, type Song, type Video } from "../src/core/types.ts";
 import { factsOf } from "./facts.ts";
@@ -15,12 +15,14 @@ const list = (items: unknown) => ({ type: "array", items });
 const NOTES = obj({ clips: list(obj({ id: str, what: str, people: str, mood: str, quality: { type: "integer", minimum: 1, maximum: 5 },
   moments: list(obj({ start: n(0, 1e4), end: n(0, 1e4), why: str })), sound: { enum: ["keep", "mute"] }, skip: { type: "boolean" } })) });
 const LOOK = obj({ exposure: n(-0.7, 0.7), contrast: n(-0.5, 0.7), warmth: n(-0.4, 0.4), saturation: n(0, 1.4), blacks: n(0, 0.08), shadows: n(-0.08, 0.1), mids: n(-0.08, 0.08), highlights: n(-0.1, 0.06), goldTeal: n(0, 1), sepia: n(0, 1) });
-const TEXT = obj({ words: str, detail: str, kind: { enum: Object.keys(TEXTS) }, start: n(0, 1e4), seconds: n(0.5, 60), x: n(0, 1), y: n(0, 1), size: n(0.5, 2.5), colour: { enum: Object.keys(COLOURS) }, above: str }, ["above"]);
+const TEXT = obj({ words: str, detail: str, kind: { enum: Object.keys(TEXTS) }, start: n(0, 1e4), seconds: n(0.5, 60), x: n(0, 1), y: n(0, 1), size: n(0.5, 4), colour: { enum: Object.keys(COLOURS) }, above: str, tilt: n(-45, 45) }, ["above", "tilt"]);
+const STICKER = obj({ kind: { enum: Object.keys(STICKERS) }, at: n(0, 1e4), seconds: n(0.3, 60), x: n(0, 1), y: n(0, 1), size: n(0.06, 1.2), tilt: n(-360, 360), words: str, colour: { enum: Object.keys(COLOURS) }, clip: str, start: n(0, 1e4) }, ["words", "colour", "clip", "start"]);
+const VOICE = obj({ who: { enum: Object.keys(VOICES) }, speed: n(0.8, 1.3), captions: { type: "boolean" }, lines: list(obj({ words: str, at: n(0, 1e4) })) });
 const RUN = { run: list(obj({ clip: str, start: n(0, 1e4), focusX: n(0, 1), focusY: n(0, 1) })), each: n(0.07, 1) };
 const SOUND = obj({ kind: { enum: Object.keys(SOUNDS) }, at: n(0, 1e4), seconds: n(0, 10), volume: n(0, 1), every: n(0.03, 1) }, ["every"]);
 const LAYER = obj({ clip: str, start: n(0, 1e4), seconds: n(0.4, 20), speed: n(0.25, 4), focusX: n(0, 1), focusY: n(0, 1), zoom: n(1, 4), sound: n(0, 1), at: n(0, 1e4), track: { type: "integer", minimum: 0, maximum: TRACKS - 1 }, x: n(0, 1), y: n(0, 1), w: n(0.1, 1), h: n(0.05, 1), round: n(0, 1), opacity: n(0.05, 1), enter: { enum: Object.keys(ENTRANCES) }, leave: { enum: Object.keys(EXITS) }, come: n(0, 10), go: n(0, 10), person: { type: "boolean" }, ...RUN }, ["leave", "come", "go", "person", "run", "each"]);
 const SHOT = obj({ clip: str, start: n(0, 1e4), seconds: n(0.4, 20), speed: n(0.25, 4), focusX: n(0, 1), focusY: n(0, 1), fit: { enum: ["fill", "blur"] }, move: { enum: ["none", "push", "pull"] }, sound: n(0, 1), transition: { enum: Object.keys(TRANSITIONS) }, effect: { enum: Object.keys(EFFECTS) }, zoom: n(1, 4), caption: str, ...RUN }, ["run", "each"]);
-const VIDEO = obj({ title: str, subtitle: str, why: str, aspect: { enum: ["9:16", "16:9", "4:5"] }, style: { enum: STYLES }, music: str, musicStart: n(0, 1e4), ending: str, look: LOOK, shots: list(SHOT), texts: list(TEXT), layers: list(LAYER), sounds: list(SOUND), bars: { type: "boolean" }, untitled: { type: "boolean" } }, ["bars", "untitled"]);
+const VIDEO = obj({ title: str, subtitle: str, why: str, aspect: { enum: ["9:16", "16:9", "4:5"] }, style: { enum: STYLES }, music: str, musicStart: n(0, 1e4), ending: str, look: LOOK, shots: list(SHOT), texts: list(TEXT), layers: list(LAYER), sounds: list(SOUND), stickers: list(STICKER), voice: VOICE, bars: { type: "boolean" }, untitled: { type: "boolean" } }, ["bars", "untitled", "stickers", "voice"]);
 const PLAN = obj({ summary: str, videos: list(VIDEO) });
 
 const WANTED = obj({ id: str, name: str, kind: { enum: ["video", "photo"] }, place: str, what: str, how: list(str), light: str, use: str, hold: { enum: ["tall", "wide"] }, seconds: n(0, 60), count: { type: "integer", minimum: 1, maximum: 40 }, must: { type: "boolean" }, from: obj({ ref: str, at: n(0, 1e4), seconds: n(0, 8) }) }, ["from"]);

@@ -8,7 +8,7 @@ export type Tween = { sel: string; from: Record<string, string | number>; to: Re
 
 /** HTML for one text and the motion inside it. Times are from the start of the text. */
 export function drawText(t: Text, id: string, v: Pick<Video, "aspect">, face: { title: string; weight: number; spacing: string; caps: string; stretch: string }) {
-  if (t.kind === "scramble") face = WIDE;
+  if (t.kind === "scramble") face = WIDE; else if (t.kind === "script") face = SCRIPT; else if (t.kind === "bubble") face = ROUND;
   const [w] = SIZES[v.aspect], c = COLOURS[t.colour], dark = t.colour === "ink", on = dark ? "#fff" : "#15171a", tw: Tween[] = [];
   const words = t.words.split(" "), plainly = esc(t.words), sel = (s: string) => `#${id} ${s}`;
   const rise = (s: string, at = 0) => tw.push({ sel: sel(s), from: { opacity: 0, y: "0.35em" }, to: { opacity: 1, y: "0em" }, at, seconds: 0.45, ease: "power3.out" });
@@ -40,15 +40,21 @@ export function drawText(t: Text, id: string, v: Pick<Video, "aspect">, face: { 
     inner = `${small(t.above, "up")}<b aria-label="${esc(t.words)}">${words.map((x) => `<span>${[...x.toUpperCase()].map(cell).join("")}</span>`).join(" ")}</b>${small(t.detail, "down")}`;
     tw.push({ sel: sel(".body"), from: { "--k": 0 }, to: { "--k": t.seconds * FPS }, at: 0, seconds: t.seconds, ease: "none" });
     if (wait) tw.push({ sel: sel("small"), from: { opacity: 0 }, to: { opacity: 1 }, at: 0, seconds: 0.3, ease: "power1.out" });
+  } else if (t.kind === "script" || t.kind === "bubble") {
+    // Uncovered from left to right: smoothly like a pen, or letter by letter. The room around it is for flourishes.
+    const seconds = Math.min(t.kind === "script" ? 0.7 : 0.05 * t.words.length, t.seconds / 2.5);
+    tw.push({ sel: sel("b"), from: { clipPath: "inset(-60% 130% -60% -30%)" }, to: { clipPath: "inset(-60% -30% -60% -30%)" }, at: 0, seconds, ease: t.kind === "script" ? "power1.inOut" : `steps(${t.words.length})` });
   } else if (t.kind === "message") tw.push({ sel: sel(".body"), from: { opacity: 0, scale: 0.7 }, to: { opacity: 1, scale: 1 }, at: 0, seconds: 0.35, ease: "power3.out" });
   else rise(".body");
   tw.push({ sel: sel(".leave"), from: { opacity: 1 }, to: { opacity: 0 }, at: Math.max(0, t.seconds - 0.25), seconds: 0.23, ease: "power1.in" });
   const filled = t.kind === "pill" || t.kind === "message", titled = !filled && t.kind !== "place";
   const px = (n: number) => `calc(var(--px, 1px) * ${n.toFixed(1)})`;
-  const style = `left:${(t.x * 100).toFixed(2)}%;top:${(t.y * 100).toFixed(2)}%;max-width:${px(w * 0.84)};font-size:${px((filled || t.kind === "place" ? 54 : 78) * t.size)};--c:${c};--on:${on};color:${filled ? on : t.kind === "marker" ? on : t.kind === "plain" || t.kind === "words" || t.kind === "type" || t.kind === "scramble" ? c : "#fff"};${titled ? `font-family:${face.title.replace(/"/g, "'")};font-weight:${face.weight};font-stretch:${face.stretch};letter-spacing:${face.spacing};text-transform:${face.caps}` : "font-family:Outfit;font-weight:600"}`;
-  return { html: `<div id="${id}" class="tx tx-${t.kind}" style="${style}"><div class="leave"><div class="body">${inner}</div></div></div>`, tweens: tw };
+  const style = `left:${(t.x * 100).toFixed(2)}%;top:${(t.y * 100).toFixed(2)}%;max-width:${t.kind === "scramble" ? "none" : px(w * 0.84)};font-size:${px((filled || t.kind === "place" ? 54 : 78) * t.size)};--c:${c};--on:${on};color:${filled ? on : t.kind === "marker" ? on : t.kind === "plain" || t.kind === "words" || t.kind === "type" || t.kind === "scramble" || t.kind === "script" || t.kind === "bubble" ? c : "#fff"};${titled ? `font-family:${face.title.replace(/"/g, "'")};font-weight:${face.weight};font-stretch:${face.stretch};letter-spacing:${face.spacing};text-transform:${face.caps}` : "font-family:Outfit;font-weight:600"}`;
+  return { html: `<div id="${id}" class="tx tx-${t.kind}" style="${style}${t.tilt ? `;rotate:${t.tilt.toFixed(1)}deg` : ""}"><div class="leave"><div class="body">${inner}</div></div></div>`, tweens: tw };
 }
 
+/** Curling handwriting (Ballet) and chunky round letters (Comfortaa). */
+const SCRIPT = { title: `"Trip Script"`, weight: 400, spacing: "0", caps: "none", stretch: "normal" }, ROUND = { title: `"Trip Round"`, weight: 700, spacing: "-0.075em", caps: "lowercase", stretch: "normal" };
 /** Archivo at its widest. */
 export const WIDE = { title: `"Trip Wide"`, weight: 800, spacing: "-0.02em", caps: "uppercase", size: 0.78, stretch: "125%" } as const;
 const WRONG = "MPRCXLQWKZEHNSVD";
@@ -62,8 +68,10 @@ export const OVERLAY_CSS = `
 .tx-marker b{color:var(--on);display:inline-block}.tx mark{color:inherit;background:linear-gradient(var(--c),var(--c)) no-repeat 0 60%/100% 88%;padding:.02em .22em;-webkit-box-decoration-break:clone;box-decoration-break:clone}.tx-underline mark{background-position:0 96%;padding:0 .05em .06em}
 .tx-circle .body{padding:.45em .8em}.tx-circle svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.tx-circle path{fill:none;stroke:var(--c);stroke-width:.075em;stroke-linecap:round;stroke-dasharray:1}
 .tx-place .body{display:flex;gap:.4em;text-align:left}.tx-place u{width:.12em;background:var(--c);border-radius:.06em;transform-origin:50% 0;flex:none}.tx-place b{display:block}.tx-place small{display:block;font-size:.62em;font-weight:500;margin-top:.12em}
-.tx-scramble{line-height:1;white-space:nowrap}.tx-scramble b{display:block}.tx-scramble b span{display:inline-block}.tx-scramble i{position:relative}.tx-scramble s{opacity:clamp(0,min((var(--k) - var(--a) + .5)*99,(var(--b) - var(--k) - .5)*99),1)}.tx-scramble .no{position:absolute;left:0;top:0}
+.tx-scramble{line-height:1;white-space:nowrap;width:max-content}.tx-scramble b{display:block}.tx-scramble b span{display:inline-block}.tx-scramble i{position:relative}.tx-scramble s{opacity:clamp(0,min((var(--k) - var(--a) + .5)*99,(var(--b) - var(--k) - .5)*99),1)}.tx-scramble .no{position:absolute;left:0;top:0}
 .tx-scramble small{display:block;font:500 .26em/1 Outfit;letter-spacing:.42em;margin-right:-.42em;color:#fff;text-transform:uppercase}.tx-scramble .up{margin-bottom:.9em}.tx-scramble .down{margin-top:.9em}
+.tx-script{white-space:nowrap;line-height:1}.tx-script b{display:block;-webkit-text-stroke:.022em currentColor;filter:drop-shadow(.012em 0 0 #43203a) drop-shadow(-.012em 0 0 #43203a) drop-shadow(0 .012em 0 #43203a) drop-shadow(0 -.012em 0 #43203a) drop-shadow(0 .03em .05em rgba(0,0,0,.35))}
+.tx-bubble{line-height:.86}.tx-bubble b{display:block;-webkit-text-stroke:.1em #43203a;paint-order:stroke fill}
 .fx{position:absolute;inset:0;pointer-events:none}
 .fx-vignette::before,.fx-oldfilm::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,transparent 48%,rgba(0,0,0,.62) 108%)}
 .fx-grain::after,.fx-oldfilm::after{content:"";position:absolute;inset:0;background:${NOISE};background-position:calc(round(down,var(--k)*var(--n)/2,1)*137px) calc(round(down,var(--k)*var(--n)/2,1)*89px);opacity:.34;mix-blend-mode:overlay}

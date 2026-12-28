@@ -6,7 +6,7 @@ import { UserError, run } from "./run.ts";
 
 const ROOT = path.resolve(import.meta.dirname, ".."), built = new Map<string, Promise<string>>();
 /** A small Swift program from `native`, compiled on this Mac the first time it is needed. */
-export function tool(name: "person" | "frames" | "voices"): Promise<string> {
+export function tool(name: "person" | "frames" | "voices" | "subject"): Promise<string> {
   if (!built.has(name)) built.set(name, (async () => {
     const src = path.join(ROOT, "native", `${name}.swift`), out = path.join(ROOT, ".cache", `${name}-${createHash("sha1").update(await readFile(src)).digest("hex").slice(0, 10)}`);
     if (await exists(out)) return out;

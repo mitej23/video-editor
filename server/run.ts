@@ -21,7 +21,7 @@ export function run(cmd: string, args: string[], o: { signal?: AbortSignal; cwd?
     child.on("close", (code) => {
       o.signal?.removeEventListener("abort", stop);
       if (o.signal?.aborted) reject(new Stopped());
-      else if (code) reject(Object.assign(new Error(`${cmd} failed: ${err.trim().split("\n").slice(-3).join(" ") || `code ${code}`}`), { stdout: Buffer.concat(out).toString() }));
+      else if (code) reject(Object.assign(new Error(`${cmd} failed: ${err.trim().split("\n").slice(-3).join(" ") || `code ${code}`}`), { stdout: Buffer.concat(out).toString(), code }));
       else resolve(Buffer.concat(out));
     });
   });

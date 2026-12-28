@@ -1,4 +1,4 @@
-import type { COLOURS, Effect, Entrance, Exit, TextKind, Transition } from "./catalogue.ts";
+import type { COLOURS, Effect, Entrance, Exit, StickerKind, TextKind, Transition, Voice } from "./catalogue.ts";
 import type { Grade } from "./grade.ts";
 import type { SoundKind } from "./sounds.ts";
 
@@ -28,7 +28,12 @@ export type Layer = Pick<Shot, "clip" | "start" | "seconds" | "speed" | "focusX"
   leave: Exit; come: number; go: number; // come and go = seconds it takes to arrive and leave
   person?: boolean }; // shows only the people in the clip
 /** Words placed freely over the film. x and y are the centre, start is in film time. */
-export type Text = { words: string; detail: string; kind: TextKind; start: number; seconds: number; x: number; y: number; size: number; colour: keyof typeof COLOURS; above?: string }; // above = the small line over a scrambled title
+export type Text = { words: string; detail: string; kind: TextKind; start: number; seconds: number; x: number; y: number; size: number; colour: keyof typeof COLOURS; above?: string; tilt?: number }; // above = the small line over a scrambled title; tilt is in degrees
+/** A cut-out, print, card or drawing over the film. size is its width as part of the frame, tilt is in degrees. Later ones lie on top. */
+export type Sticker = { kind: StickerKind; at: number; seconds: number; x: number; y: number; size: number; tilt: number; words: string; colour: keyof typeof COLOURS; clip?: string; start?: number };
+/** One spoken line. seconds, times (when each word starts) and file are filled in once it has been spoken. */
+export type Line = { words: string; at: number; seconds: number; times: number[]; file: string };
+export type Narration = { who: Voice; speed: number; captions: boolean; lines: Line[] };
 /** A sound effect. at is in film time; every is the gap between ticks. */
 export type Sound = { kind: SoundKind; at: number; seconds: number; volume: number; every: number };
 export type Look = {
@@ -39,6 +44,7 @@ export type Video = {
   id: string; title: string; subtitle: string; why: string; aspect: Aspect; style: (typeof STYLES)[number];
   music: string; musicStart: number; ending: string; look: Look; shots: Shot[]; texts: Text[]; layers: Layer[]; sounds: Sound[];
   bars?: boolean; // a widescreen picture between black bars, inside a taller frame
+  stickers?: Sticker[]; voice?: Narration;
   untitled?: boolean; // leaves out the title at the start
   grades?: Record<string, ClipGrade>; // colours of clips in this video, by clip. They belong to the video, so its versions remember them and other videos are not touched
 };
