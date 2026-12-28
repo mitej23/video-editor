@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promis
 import path from "node:path";
 import { photoFile } from "../src/core/catalogue.ts";
 import { SPARE, compose, type Tails } from "../src/core/compose.ts";
+import { diving } from "../src/core/dive.ts";
 import { toCube, type Grade } from "../src/core/grade.ts";
 import { FPS, bare, clipsOf, flashes, lengthOf, lookToGrade, pictureSize } from "../src/core/plan.ts";
 import { play, wav } from "../src/core/sounds.ts";
@@ -53,11 +54,18 @@ export async function make(v: Video, clips: Clip[], folder: string, work: string
     const list = flashes(s), parts = list.map(({ piece, from, to }, i) => { const part = `${name}-${i + 1}.mp4`; cuts.push({ ...same, ...piece, frames: (i === list.length - 1 ? frames : to) - from, name: part }); return part; });
     joins.push({ name: `${name}.mp4`, parts });
   };
-  v.shots.forEach((s, i) => line(s, `shot${i + 1}`, w, h, s.fit));
+  const frozen = v.shots.map((s, i) => diving(v.shots, i) && !s.run && clipOf(s.clip).kind === "photo");
+  v.shots.forEach((s, i) => { if (!frozen[i]) line(s, `shot${i + 1}`, w, h, s.fit); });
   v.layers.forEach((l, i) => line(l, `layer${i + 1}`, Math.max(2, Math.round((l.w * w) / 2) * 2), Math.max(2, Math.round((l.h * h) / 2) * 2), "fill"));
   const sounds = [...v.shots.map((s, i) => ({ s, name: `shot${i + 1}`, tails, i })), ...v.layers.map((s, i) => ({ s, name: `layer${i + 1}`, tails: over, i }))];
   await pool(sounds.filter(({ s }) => s.sound > 0 && clipOf(s.clip).audio && s.speed === 1 && !s.run), 4, async ({ s, name, tails, i }) => { const c = clipOf(s.clip); tails[i] = await cutSound(path.join(folder, c.file), s, c.seconds, path.join(assets, `${name}.m4a`), signal); });
   await pool(cuts, 3, cut);
+  // A dive shows a shot before its time and closer than any other, so it also needs a sharp still.
+  await pool(v.shots.map((s, i) => ({ s, i })).filter(({ i }) => diving(v.shots, i)), 3, async ({ s, i }) => {
+    const c = clipOf(s.clip), d = decode(c), k = Math.min(2, Math.max(1, Math.min(c.width / w, c.height / h) / s.zoom)), even = (n: number) => Math.round(n / 2) * 2, W = even(w * k), H = even(h * k);
+    await run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...(c.kind === "photo" ? ["-i", stillPath(work, c.id)] : [...d.input, "-ss", s.start.toFixed(3), "-i", path.join(folder, c.file)]), "-frames:v", "1", "-vf",
+      `${d.filter},scale=${even(W * s.zoom)}:${even(H * s.zoom)}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}:(iw-ow)*${s.focusX}:(ih-oh)*${s.focusY},setsar=1,scale=in_color_matrix=bt709:in_range=tv,format=gbrp10le,lut3d=${c.id}.cube,scale=out_color_matrix=bt601:out_range=pc,format=yuvj444p`, "-q:v", "1", "-update", "1", path.join(assets, `shot${i + 1}.jpg`)], { signal, cwd: dir });
+  });
   await pool(joins, 3, async ({ name, parts }) => {
     await writeFile(path.join(assets, `${name}.txt`), parts.map((x) => `file '${x}'`).join("\n"));
     await ffmpeg(["-f", "concat", "-i", path.join(assets, `${name}.txt`), "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-g", "15", ...MATCH, "-movflags", "+faststart", path.join(assets, name)], signal);
@@ -75,7 +83,7 @@ export async function make(v: Video, clips: Clip[], folder: string, work: string
 
   if (v.music) await ffmpeg(["-ss", v.musicStart.toFixed(3), "-t", (lengthOf(v.shots) + 0.2).toFixed(3), "-i", path.join(folder, v.music), "-vn", "-c:a", "aac", "-b:a", "256k", path.join(assets, "music.m4a")], signal);
   await copyFile(path.join(ROOT, "node_modules/gsap/dist/gsap.min.js"), path.join(assets, "gsap.min.js"));
-  await writeFile(path.join(dir, "index.html"), compose(v, tails, over));
+  await writeFile(path.join(dir, "index.html"), compose(v, tails, over, frozen));
 
   report("rendering", 0);
   const out = path.join(dir, "render.mp4");

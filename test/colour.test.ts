@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NEUTRAL, buildLut, compileGrade, srgbToOklab, toCube, toneCurve, type Grade, type Vec3 } from "../src/core/grade.ts";
+import { NEUTRAL, buildLut, compileGrade, srgbToOklab, tidyGrade, toCube, toneCurve, type Grade, type Vec3 } from "../src/core/grade.ts";
 import { lookDistance, matchLook, samplesToLab } from "../src/core/match.ts";
 import { explain, upToMove } from "../src/core/explain.ts";
 
@@ -69,4 +69,18 @@ test("cube file has header and 33^3 rows", () => {
   assert.equal(lines.length, 4 + 33 ** 3);
   assert.equal(lines[0], 'TITLE "ab"');
   assert.equal(lines[5], "0.031250 0.000000 0.000000");
+});
+
+test("one colour can change while greys and the other colours stay", () => {
+  const g = tidyGrade({ hues: { blue: { turn: -20, rich: -0.5, light: -0.3 }, red: { turn: 0, rich: 0, light: 0 } } }), f = compileGrade(g);
+  assert.deepEqual(Object.keys(g.hues!), ["blue"]); assert.equal("hues" in tidyGrade(NEUTRAL), false);
+  for (const same of [[.5, .5, .5], [.8, .3, .2], [.3, .6, .25]] as Vec3[]) { const p = srgbToOklab(...same); f(p).forEach((v, i) => assert.ok(Math.abs(v - p[i]) < 1e-6)); }
+  const sky = srgbToOklab(.25, .5, .9), out = f(sky); assert.ok(out[0] < sky[0] && Math.hypot(out[1], out[2]) < Math.hypot(sky[1], sky[2]) && out[1] < 0);
+  assert.equal(tidyGrade({ hues: { blue: { turn: 900, rich: 9, light: -9 } } }).hues!.blue!.turn, 30);
+});
+
+test("changes to single colours have no sudden steps around the colour wheel", () => {
+  const f = compileGrade(tidyGrade({ hues: { blue: { turn: -30, rich: 1, light: -1 }, orange: { turn: 30, rich: -1, light: 1 } } }));
+  let last = f([.6, .12, 0]);
+  for (let d = 0.5; d <= 360; d += 0.5) { const r = (d * Math.PI) / 180, now = f([.6, .12 * Math.cos(r), .12 * Math.sin(r)]); assert.ok(Math.hypot(...now.map((v, i) => v - last[i])) < 0.01, `step at ${d}`); last = now; }
 });

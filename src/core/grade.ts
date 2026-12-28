@@ -2,6 +2,12 @@
 export type Vec3 = [number, number, number];
 export type Zone = { a: number; b: number }; // Oklab offsets: a = green..red, b = blue..yellow
 
+/** Where each named colour sits on the Oklab colour wheel, in degrees. */
+export const HUES = { red: 25, orange: 60, yellow: 105, green: 142, aqua: 195, blue: 255, purple: 310 } as const;
+export type Hue = keyof typeof HUES;
+/** Changes to one colour only: turn in degrees (towards the next colour in HUES), rich and light from -1 to 1. */
+export type HueShift = { turn: number; rich: number; light: number };
+
 export type Grade = {
   exposure: number; // stops
   contrast: number; // -1..1
@@ -14,6 +20,7 @@ export type Grade = {
   highlightTint: Zone;
   protectSkin: number; // 0..1
   strength: number; // 0..1
+  hues?: Partial<Record<Hue, HueShift>>; // left out when no single colour is changed
 };
 
 export const NEUTRAL: Grade = {
@@ -27,11 +34,13 @@ const within = (v: unknown, lo: number, hi: number, rest: number) => (Number.isF
 /** Makes a grade from outside the app safe to use. */
 export function tidyGrade(raw: unknown): Grade {
   const g = (raw ?? {}) as Partial<Grade>, zone = (z?: Partial<Zone>) => ({ a: within(z?.a, -0.1, 0.1, 0), b: within(z?.b, -0.1, 0.1, 0) });
+  const hues = Object.fromEntries((Object.keys(HUES) as Hue[]).flatMap((k) => { const h = g.hues?.[k], one = { turn: within(h?.turn, -30, 30, 0), rich: within(h?.rich, -1, 1, 0), light: within(h?.light, -1, 1, 0) }; return one.turn || one.rich || one.light ? [[k, one]] : []; }));
   return {
     exposure: within(g.exposure, -2, 2, 0), contrast: within(g.contrast, -1, 1, 0), temperature: within(g.temperature, -1, 1, 0), tint: within(g.tint, -1, 1, 0),
     saturation: within(g.saturation, 0, 2, 1), tone: [0, 1, 2, 3, 4].map((i) => within(g.tone?.[i], -0.2, 0.2, 0)) as Grade["tone"],
     shadowTint: zone(g.shadowTint), midTint: zone(g.midTint), highlightTint: zone(g.highlightTint),
     protectSkin: within(g.protectSkin, 0, 1, 0), strength: within(g.strength, 0, 1, 1),
+    ...(Object.keys(hues).length && { hues }),
   };
 }
 
@@ -122,18 +131,32 @@ export function skinWeight(L: number, a: number, b: number): number {
     (1 - smooth(0.15, 0.21, chroma)) * smooth(0.15, 0.3, L);
 }
 
+const WHEEL = Object.entries(HUES) as [Hue, number][];
+/** What a grade does to one colour, blended smoothly between the two named colours it lies between. */
+export function hueShift(hues: NonNullable<Grade["hues"]>, a: number, b: number): HueShift {
+  const at = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, next = WHEEL.findIndex(([, d]) => d > at), hi = next < 0 ? 0 : next, lo = (hi + WHEEL.length - 1) % WHEEL.length;
+  const from = WHEEL[lo][1], gap = (WHEEL[hi][1] - from + 360) % 360, t = smooth(0, 1, ((at - from + 360) % 360) / gap), x = hues[WHEEL[lo][0]], y = hues[WHEEL[hi][0]];
+  const mix = (k: keyof HueShift) => (x?.[k] ?? 0) * (1 - t) + (y?.[k] ?? 0) * t;
+  return { turn: mix("turn"), rich: mix("rich"), light: mix("light") };
+}
+
 /** Compiles a grade to a function on Oklab colours. */
 export function compileGrade(g: Grade): (lab: Vec3) => Vec3 {
   const curve = toneCurve(g);
   const gain = Math.cbrt(2 ** g.exposure); // Oklab scales with the cube root of light
   return ([L0, a0, b0]) => {
-    const L = curve(L0 * gain);
+    let L = curve(L0 * gain);
+    const keep = g.protectSkin * skinWeight(L0, a0, b0);
     const [s, m, h] = zoneWeights(L);
     const fade = smooth(0, 0.12, L); // keep true black neutral
     let a = a0 * gain * g.saturation, b = b0 * gain * g.saturation;
+    if (g.hues) {
+      const sure = smooth(0.01, 0.06, Math.hypot(a0, b0)), h = hueShift(g.hues, a0, b0), turn = (h.turn * sure * Math.PI) / 180, k = 1 + h.rich * sure, c = Math.cos(turn), n = Math.sin(turn); // greys have no colour to change
+      [a, b] = [(a * c - b * n) * k, (a * n + b * c) * k];
+      L = clamp(L * (1 + 0.25 * h.light * sure * (1 - keep)), 0, 1);
+    }
     a += fade * (g.tint * 0.06 + s * g.shadowTint.a + m * g.midTint.a + h * g.highlightTint.a);
     b += fade * (g.temperature * 0.08 + s * g.shadowTint.b + m * g.midTint.b + h * g.highlightTint.b);
-    const keep = g.protectSkin * skinWeight(L0, a0, b0);
     a += (a0 - a) * keep;
     b += (b0 - b) * keep;
     const k = g.strength;

@@ -25,6 +25,7 @@ export const TRANSITIONS = {
   slide: { name: "A slide", use: "quick, playful sequences", from: "slide" },
   iris: { name: "An opening circle", use: "a playful or old-film opening, once at most", from: "irisWipe" },
   blur: { name: "A blur", use: "a dreamy change or a night scene", from: "blur" },
+  dive: { name: "A dive into it", use: "this shot sits as a small picture inside the one before, and the film zooms into it without stopping until it fills the frame; for a set of still pictures, one after another, about 2.2 s each. Give spot: x and y the centre and size the width (0.1 to 0.2) inside the picture before, over something empty such as sky, water or sand, never over a face, and in a different place each time. The caption is then a small label that belongs to the picture. Give the very first shot a dive too (with 4 shots or more) and the film ends inside its first picture, so it loops", from: "none" },
 } as const satisfies Record<string, Entry>;
 export const EFFECTS = {
   none: { name: "None", use: "the default", from: "none" },

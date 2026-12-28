@@ -29,6 +29,8 @@ Nothing is overwritten. Saving a clip again or remaking a film adds a version; r
 
 Colour is part of both editors rather than a section of its own. Each editor has an Ask box for Claude with references beside it. Compare (or C) shows the original next to your colours, side by side or under a slider, while you edit. In a video it compares the clip being coloured, or the whole video, following the switch in Colour. The app also remembers where you were: sections, the playhead, the selection and what you were typing.
 
+The colour engine (`src/core/grade.ts`) can also change one colour on its own (`hues`: shade, strength and brightness for red, orange, yellow, green, aqua, blue and purple), as film looks do. There are no sliders for it yet. Film grain is sized with the picture, so the preview and the film show the same.
+
 Colours belong to the video or photo they were set in: recolouring a clip in one video never changes another, and each version remembers its own. A shot uses its own colours first, then the look for the whole trip, then the look of the whole video. Pictures added as colour references live in `References` and never appear in films.
 
 ## Backups
@@ -59,6 +61,7 @@ Each version of a film can keep the reels, videos or pictures it was modelled on
 - **Paper**: a print (black and white, wavy edge), a postcard, a ticket and a tartan cloth to lay them on are stickers too.
 - **Lettering**: "Flourished script" (Ballet) and "Round letters" (Comfortaa), both open fonts.
 - **Angle**: a selected text or sticker has a round handle on the picture (`app/Turn.tsx`). It settles when level, Shift moves in steps of 15 degrees, and a double-click straightens. The panel takes an exact angle.
+- **A dive into it** (`src/core/dive.ts`): the next shot waits as a small picture inside this one and the film zooms into it without stopping. Its caption becomes a label on the picture. When the first shot is a dive too, the film ends inside its first picture and loops, without a fade to black. The preview and the film both place pictures with `dive()`. Square (1:1) films are possible.
 - **Unselecting**: a click beside the picture, on an empty part of it or of the timeline, or Esc. With nothing selected, Delete does nothing.
 - **Inside the frame**: `fit`, `clearOf` and `inside` in `core/check.ts` move the words and stickers of a new edit so that nothing runs over an edge or into the curls of a script title. What a person places by hand is left alone.
 - **Voice**: lines in `voice`, spoken by Kokoro on this Mac (`server/voice.ts`, `native/voice.py`). The first use needs uv and fetches about 500 MB, once, into `~/Library/Application Support/Trip Studio/voice`. It reports when each word starts, which times the words on screen. Lines are kept in `.studio/voice`. Clips, songs and effects get quieter while a film has a voice, and voices in clips are silenced. `prepare` in `server/projects.ts` speaks a new edit before the checks, so a line too long for its pictures is found. In the editor, the voice is under Video.

@@ -22,7 +22,7 @@ export const SAMPLES: Record<TextKind, string> = { plain: "Your words here", pil
 export function Overlay({ t, v, head, on, onPick, onGrab, onPlace, onTurn }: { onTurn: (tilt: number) => void; t: TextRow; v: Video; head: Playhead; on: boolean; onPick: () => void; onGrab: () => void; onPlace: (x: number, y: number) => void }) {
   const time = useTime(head), host = useRef<HTMLDivElement>(null), line = useRef<gsap.core.Timeline | null>(null), local = time - t.start;
   const shown = local >= 0 && local < t.seconds;
-  const { html, tweens } = useMemo(() => drawText(t, `ov${t.key}`, v, typeOf(v)), [t, v.aspect, v.style]);
+  const { html, tweens } = useMemo(() => drawText(t, `ov${t.key}`, v, typeOf(v)), [t, v.aspect, v.style, v.shots]);
   useLayoutEffect(() => {
     if (!shown) return;
     host.current!.innerHTML = html;

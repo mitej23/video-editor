@@ -2,7 +2,7 @@ import { personSize, timeline, toneName, type Fact } from "../src/core/check.ts"
 import { FADE } from "../src/core/plan.ts";
 import { COLOURS, EFFECTS, ENTRANCES, EXITS, STICKERS, TRACKS, TEXTS, TOOLKIT, TRANSITIONS, VOICES } from "../src/core/catalogue.ts";
 import { SOUNDS } from "../src/core/sounds.ts";
-import { STYLES, type Clip, type Guide, type Notes, type Plan, type Project, type Song, type Video } from "../src/core/types.ts";
+import { SIZES, STYLES, type Clip, type Guide, type Notes, type Plan, type Project, type Song, type Video } from "../src/core/types.ts";
 import { factsOf } from "./facts.ts";
 import { sheetTimes } from "./footage.ts";
 import { skill } from "./skills.ts";
@@ -21,8 +21,8 @@ const VOICE = obj({ who: { enum: Object.keys(VOICES) }, speed: n(0.8, 1.3), capt
 const RUN = { run: list(obj({ clip: str, start: n(0, 1e4), focusX: n(0, 1), focusY: n(0, 1) })), each: n(0.07, 1) };
 const SOUND = obj({ kind: { enum: Object.keys(SOUNDS) }, at: n(0, 1e4), seconds: n(0, 10), volume: n(0, 1), every: n(0.03, 1) }, ["every"]);
 const LAYER = obj({ clip: str, start: n(0, 1e4), seconds: n(0.4, 20), speed: n(0.25, 4), focusX: n(0, 1), focusY: n(0, 1), zoom: n(1, 4), sound: n(0, 1), at: n(0, 1e4), track: { type: "integer", minimum: 0, maximum: TRACKS - 1 }, x: n(0, 1), y: n(0, 1), w: n(0.1, 1), h: n(0.05, 1), round: n(0, 1), opacity: n(0.05, 1), enter: { enum: Object.keys(ENTRANCES) }, leave: { enum: Object.keys(EXITS) }, come: n(0, 10), go: n(0, 10), person: { type: "boolean" }, ...RUN }, ["leave", "come", "go", "person", "run", "each"]);
-const SHOT = obj({ clip: str, start: n(0, 1e4), seconds: n(0.4, 20), speed: n(0.25, 4), focusX: n(0, 1), focusY: n(0, 1), fit: { enum: ["fill", "blur"] }, move: { enum: ["none", "push", "pull"] }, sound: n(0, 1), transition: { enum: Object.keys(TRANSITIONS) }, effect: { enum: Object.keys(EFFECTS) }, zoom: n(1, 4), caption: str, ...RUN }, ["run", "each"]);
-const VIDEO = obj({ title: str, subtitle: str, why: str, aspect: { enum: ["9:16", "16:9", "4:5"] }, style: { enum: STYLES }, music: str, musicStart: n(0, 1e4), ending: str, look: LOOK, shots: list(SHOT), texts: list(TEXT), layers: list(LAYER), sounds: list(SOUND), stickers: list(STICKER), voice: VOICE, bars: { type: "boolean" }, untitled: { type: "boolean" } }, ["bars", "untitled", "stickers", "voice"]);
+const SHOT = obj({ clip: str, start: n(0, 1e4), seconds: n(0.4, 20), speed: n(0.25, 4), focusX: n(0, 1), focusY: n(0, 1), fit: { enum: ["fill", "blur"] }, move: { enum: ["none", "push", "pull"] }, sound: n(0, 1), transition: { enum: Object.keys(TRANSITIONS) }, effect: { enum: Object.keys(EFFECTS) }, zoom: n(1, 4), caption: str, spot: obj({ x: n(0, 1), y: n(0, 1), size: n(0.05, 0.5) }), ...RUN }, ["run", "each", "spot"]);
+const VIDEO = obj({ title: str, subtitle: str, why: str, aspect: { enum: Object.keys(SIZES) }, style: { enum: STYLES }, music: str, musicStart: n(0, 1e4), ending: str, look: LOOK, shots: list(SHOT), texts: list(TEXT), layers: list(LAYER), sounds: list(SOUND), stickers: list(STICKER), voice: VOICE, bars: { type: "boolean" }, untitled: { type: "boolean" } }, ["bars", "untitled", "stickers", "voice"]);
 const PLAN = obj({ summary: str, videos: list(VIDEO) });
 
 const WANTED = obj({ id: str, name: str, kind: { enum: ["video", "photo"] }, place: str, what: str, how: list(str), light: str, use: str, hold: { enum: ["tall", "wide"] }, seconds: n(0, 60), count: { type: "integer", minimum: 1, maximum: 40 }, must: { type: "boolean" }, from: obj({ ref: str, at: n(0, 1e4), seconds: n(0, 8) }) }, ["from"]);

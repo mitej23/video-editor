@@ -63,3 +63,18 @@ test("every sound is audible, finite, ends in silence and makes a valid file", (
     assert.ok(Math.abs(x.length / RATE - SOUNDS[kind].seconds - 0.02) < 0.001); const w = wav(x); assert.equal(w.length, 44 + x.length * 2); assert.equal(String.fromCharCode(...w.slice(0, 4)), "RIFF");
   }
 });
+
+test("a dive zooms into the next picture without a jump, and a loop ends where it began", async () => {
+  const { dive, growth, loops, diving } = await import("../src/core/dive.ts"), { layout, lengthOf } = await import("../src/core/plan.ts");
+  const shots = [[.8, .2], [.2, .3], [.7, .8], [.3, .6], [.5, .5]].map(([x, y]) => ({ transition: "dive" as const, spot: { x, y, size: .13 }, seconds: 2.2 }));
+  assert.ok(loops(shots) && shots.every((_, i) => diving(shots, i))); assert.equal(lengthOf(shots as never), 11); assert.ok(layout(shots as never).every((p) => p.overlap === 0));
+  for (let i = 0; i < 5; i++) {
+    const end = dive(shots, i, 1).slice(1), next = dive(shots, (i + 1) % 5, 0);
+    assert.ok(Math.abs(growth(shots, i) - 1 / .13) < 1e-9); assert.equal(new Set(end.map((o) => o.i)).size, end.length);
+    end.forEach((o, d) => { assert.equal(o.i, next[d].i); for (const k of ["x", "y", "s"] as const) assert.ok(Math.abs(o[k] - next[d][k]) < 1e-6, `${k} jumps after shot ${i}`); });
+  }
+  const { drawText } = await import("../src/core/overlay.ts"), { typeOf } = await import("../src/core/compose.ts"), all = { words: "Thailand", detail: "", kind: "plain", start: 0, seconds: 11, x: .5, y: .5, size: 1, colour: "white" } as const, face = typeOf({ style: "clean" } as never);
+  const moves = (t: object) => drawText({ ...all, ...t }, "x", { aspect: "1:1", shots: shots as never }, face).tweens.length; assert.equal(moves({}), 0); assert.ok(moves({ seconds: 5 }) > 0);
+  const plain = [{ transition: "cut" as const }, { transition: "dive" as const }, { transition: "cut" as const }];
+  assert.deepEqual([0, 1, 2].map((i) => diving(plain, i)), [true, true, false]); assert.deepEqual(dive(plain, 1, 0.5), [{ i: 1, x: 0, y: 0, s: 1 }]);
+});

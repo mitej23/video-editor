@@ -1,4 +1,5 @@
 // Claude proposes; this file makes sure what gets built is always possible.
+import { SPOT, loops } from "./dive.ts";
 import { COLOURS, EFFECTS, ENTRANCES, EXITS, STICKERS, TRACKS, TEXTS, TRANSITIONS, VOICES, kindInfo } from "./catalogue.ts";
 import { NEUTRAL, clamp, tidyGrade, type Grade } from "./grade.ts";
 import { SOUNDS } from "./sounds.ts";
@@ -102,10 +103,11 @@ function tidyShot(raw: Partial<Shot>, clips: Map<string, Clip>): Shot | null {
   // Rounded so that tidying a shot twice changes nothing.
   const seconds = Math.min(frame(num(raw.seconds, MIN_SHOT, 120, 2)), Math.floor(((usable - start) / speed) * FPS + 1e-6) / FPS);
   if (seconds < MIN_SHOT - 0.02) return null;
+  const transition = one(TRANSITIONS, raw.transition, (raw as { dissolve?: boolean }).dissolve === true ? "dissolve" : "cut") as Shot["transition"], dives = transition === "dive";
   return {
     clip: clip.id, start, seconds, speed, focusX: num(raw.focusX, 0, 1, 0.5), focusY: num(raw.focusY, 0, 1, 0.5),
-    fit: raw.fit === "blur" ? "blur" : "fill", move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
-    sound: clip.audio && speed === 1 ? num(raw.sound, 0, 1, 0) : 0, transition: one(TRANSITIONS, raw.transition, (raw as { dissolve?: boolean }).dissolve === true ? "dissolve" : "cut"), effect: one(EFFECTS, raw.effect, "none"), zoom: num(raw.zoom, 1, 4, 1), caption: text(raw.caption, 70),
+    fit: raw.fit === "blur" ? "blur" : "fill", ...(dives && { spot: { x: num(raw.spot?.x, 0, 1, SPOT.x), y: num(raw.spot?.y, 0, 1, SPOT.y), size: num(raw.spot?.size, 0.05, 0.5, SPOT.size) } }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
+    sound: clip.audio && speed === 1 ? num(raw.sound, 0, 1, 0) : 0, transition, effect: one(EFFECTS, raw.effect, "none"), zoom: num(raw.zoom, 1, 4, 1), caption: text(raw.caption, 70),
   };
 }
 
@@ -157,7 +159,7 @@ export function tidyVideo(raw: Partial<Video>, clips: Clip[], songs: Song[], id:
   const byId = new Map(clips.map((c) => [c.id, c]));
   const shots = (Array.isArray(raw.shots) ? raw.shots : []).map((s) => tidyShot(s, byId)).filter((s) => s !== null).slice(0, 150);
   if (!shots.length) return null;
-  shots[0].transition = "cut";
+  if (!loops(shots)) { shots[0].transition = "cut"; delete shots[0].spot; }
   const song = songs.find((s) => s.file === raw.music);
   const video: Video = {
     id, title: text(raw.title, 40) || "Untitled", subtitle: text(raw.subtitle, 60), why: text(raw.why, 400),
@@ -193,11 +195,15 @@ export function tidyPlan(raw: Partial<Plan>, clips: Clip[], songs: Song[]): Plan
 export const DISSOLVE = 0.5;
 /** Every film ends by fading to black over this many seconds, except a bare clip. */
 export const FADE = 0.6;
+/** Films that end by fading to black. */
+export const fades = (v: Video) => !bare(v) && !loops(v.shots);
+/** A cut or a dive starts where the shot before ends. */
+const overlaps = (s: Pick<Shot, "transition">) => s.transition !== "cut" && s.transition !== "dive";
 /** Where each shot sits. A transition starts its shot early, over the end of the one before. */
 export function layout(shots: Shot[]) {
   let t = 0;
   return shots.map((s, i) => {
-    const overlap = s.transition !== "cut" && i ? frame(Math.min(DISSOLVE, s.seconds / 2, shots[i - 1].seconds / 2)) : 0;
+    const overlap = overlaps(s) && i ? frame(Math.min(DISSOLVE, s.seconds / 2, shots[i - 1].seconds / 2)) : 0;
     const start = frame(t - overlap);
     t = start + s.seconds;
     return { start, seconds: s.seconds, overlap };
@@ -212,7 +218,7 @@ export function snapToBeat(shots: Shot[], song: Song, musicStart: number, clips:
   const out: Shot[] = [];
   let t = 0;
   shots.forEach((s, i) => {
-    const overlap = s.transition !== "cut" && i ? Math.min(DISSOLVE, s.seconds / 2, out[i - 1].seconds / 2) : 0;
+    const overlap = overlaps(s) && i ? Math.min(DISSOLVE, s.seconds / 2, out[i - 1].seconds / 2) : 0;
     const start = t - overlap, end = start + s.seconds;
     const target = phase + Math.round((end - phase) / beat) * beat;
     const seconds = frame(target - start), clip = clips.get(s.clip)!;

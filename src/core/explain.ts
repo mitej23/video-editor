@@ -33,6 +33,11 @@ export function explain(g: Grade): Move[] {
     why: g.saturation > 1 ? "Richer colour feels lively. Too much makes skin look sunburnt." : "Quieter colour feels calmer and more cinematic.",
     patch: (x) => ({ ...x, saturation: g.saturation }),
   });
+  if (g.hues) out.push({
+    title: `Change single colours: ${Object.keys(g.hues).join(", ")}`,
+    why: "Each colour gets its own strength, shade and brightness, the way film looks do it, while the others stay as they are.",
+    patch: (x) => ({ ...x, hues: g.hues }),
+  });
   for (const [key, area] of [["shadowTint", "shadows"], ["midTint", "midtones"], ["highlightTint", "highlights"]] as const) {
     const z = g[key];
     if (Math.hypot(z.a, z.b) < 0.006) continue;

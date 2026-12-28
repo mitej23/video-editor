@@ -5,6 +5,7 @@ import { EFFECTS, ENTRANCES, EXITS, LOOKS, PLACES, TRANSITIONS, type Effect, typ
 import { MIN_SHOT, clipsOf, framing, freeTrack, layout, lengthOf, lookToGrade, pickFlashes, pictureSize, slowestFor } from "../core/plan.ts";
 import { SOUNDS, type SoundKind } from "../core/sounds.ts";
 import { queue } from "../core/voices.ts";
+import { SPOT, loops } from "../core/dive.ts";
 import { SIZES, STYLES, type Aspect, type Clip, type ClipGrade, type Layer, type Look, type Shot, type Sound, type Sticker, type Text, type Video } from "../core/types.ts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut } from "@/components/ui/context-menu";
@@ -34,14 +35,14 @@ type Send = (url: string, body?: unknown) => Promise<boolean>;
 export type AddClip = { current: ((id: string, top: boolean) => void) | null };
 const frame = (s: number) => Math.round(s * 30) / 30;
 const STYLE_NAMES = { editorial: "Elegant", bold: "Bold", clean: "Clean", film: "Film", wide: "Wide" };
-const SHAPES: Record<Aspect, string> = { "9:16": "Vertical, for phones", "4:5": "Tall post", "16:9": "Widescreen" };
+const SHAPES: Record<Aspect, string> = { "9:16": "Vertical, for phones", "4:5": "Tall post", "1:1": "Square", "16:9": "Widescreen" };
 let keyed = 0;
 type Edit = Omit<Video, "shots" | "texts" | "layers" | "sounds" | "stickers"> & { stickers: StickerRow[]; shots: Row[]; texts: TextRow[]; layers: LayerRow[]; sounds: SoundRow[] }; // each with a stable identity while things move about
 const strip = (v: Edit): Video => ({ ...v, shots: v.shots.map(({ key: _k, ...s }) => s), texts: v.texts.map(({ key: _k, ...t }) => t), layers: v.layers.map(({ key: _k, ...l }) => l), sounds: v.sounds.map(({ key: _k, ...s }) => s), stickers: v.stickers.map(({ key: _k, ...s }) => s) });
 const named = (all: Record<string, { name: string }>) => Object.entries(all).map(([k, e]) => [k, e.name] as [string, string]);
 /** Replaces the shots, keeping each text and layer with the shot it started on. */
 function withShots(v: Edit, shots: Row[]): Edit {
-  if (shots[0].transition !== "cut") shots = [{ ...shots[0], transition: "cut" }, ...shots.slice(1)];
+  if (shots[0].transition !== "cut" && !loops(shots)) shots = [{ ...shots[0], transition: "cut" }, ...shots.slice(1)];
   const before = layout(v.shots), after = layout(shots), total = lengthOf(shots);
   const shift = (from: number, seconds: number) => {
     const i = before.findLastIndex((x) => x.start <= from + 1e-3), j = shots.findIndex((s) => s.key === v.shots[i]?.key);
@@ -313,7 +314,10 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             {choose("Framing", shot.fit, [["fill", "Fill the screen"], ["blur", "Whole picture, blurred edges"]], (fit) => step({ fit }))}
             <Zoomed s={shot} clip={clip} box={[w, hh]} fit={shot.fit} still={!!shot.run} onGrab={remember} onChange={(x) => change(x)} />
             {choose("Movement", shot.move, [["none", "None"], ["push", "Slowly closer"], ["pull", "Slowly wider"]], (x) => step({ move: x }))}
-            {at > 0 && choose("Starts with", shot.transition as string, named(TRANSITIONS), (x) => step({ transition: x as Transition }))}
+            {at > 0 ? choose("Starts with", shot.transition as string, named(TRANSITIONS), (x) => step({ transition: x as Transition, spot: x === "dive" ? shot.spot ?? SPOT : undefined }))
+              : v.shots.length > 3 && choose("At the end", shot.transition as string, [["cut", "The film stops"], ["dive", "Dives back in here"]], (x) => step({ transition: x as Transition, spot: x === "dive" ? shot.spot ?? SPOT : undefined }))}
+            {shot.transition === "dive" && ([["Small picture across", "x", 0, 1], ["Small picture down", "y", 0, 1], ["Small picture size", "size", 0.05, 0.5]] as const).map(([label, key, min, max]) => { const o = shot.spot ?? SPOT;
+              return <Slider key={key} label={label} hint="Where this picture waits inside the one before it" min={min} max={max} value={o[key]} show={`${Math.round(o[key] * 100)}%`} onStart={remember} onChange={(n) => change({ spot: { ...o, [key]: n } })} />; })}
             {choose("Effect", shot.effect as string, named(EFFECTS), (x) => step({ effect: x as Effect }))}
             {!shot.run && clip.kind === "video" && choose("Speed", String(shot.speed), [["0.25", "Quarter speed"], ["0.5", "Half speed"], ["1", "Normal"], ["1.5", "1.5 times"], ["2", "Double"], ["4", "4 times"]].filter(([x]) => Number(x) >= slowestFor(clip)).concat([0.25, 0.5, 1, 1.5, 2, 4].includes(shot.speed) ? [] : [[String(shot.speed), `${shot.speed} times`]]) as [string, string][],
               (x) => { const speed = Number(x); step({ speed, sound: speed === 1 ? shot.sound : 0, seconds: Math.max(MIN_SHOT, Math.min(shot.seconds, Math.floor(((room - shot.start) / speed) * 30) / 30)) }); })}

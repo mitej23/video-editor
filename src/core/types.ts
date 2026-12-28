@@ -1,9 +1,10 @@
+import type { Spot } from "./dive.ts";
 import type { COLOURS, Effect, Entrance, Exit, StickerKind, TextKind, Transition, Voice } from "./catalogue.ts";
 import type { Grade } from "./grade.ts";
 import type { SoundKind } from "./sounds.ts";
 
-export type Aspect = "9:16" | "16:9" | "4:5";
-export const SIZES: Record<Aspect, [number, number]> = { "9:16": [1080, 1920], "16:9": [1920, 1080], "4:5": [1080, 1350] };
+export type Aspect = "9:16" | "16:9" | "4:5" | "1:1";
+export const SIZES: Record<Aspect, [number, number]> = { "9:16": [1080, 1920], "16:9": [1920, 1080], "4:5": [1080, 1350], "1:1": [1080, 1080] };
 export const STYLES = ["editorial", "bold", "clean", "film", "wide"] as const;
 
 export type Clip = {
@@ -21,6 +22,7 @@ export type Shot = {
   focusX: number; focusY: number; fit: "fill" | "blur"; move: "none" | "push" | "pull"; sound: number; transition: Transition; effect: Effect;
   zoom: number; // 1 = the framing alone; more goes closer, around the focus
   caption: string;
+  spot?: Spot; // only for a dive: where this shot sits inside the one before
   run?: Piece[]; each?: number; // a flash sequence: these pictures in turn, each on screen for this long, filling the shot and starting over if they run out
 };
 /** A clip on top of the main row. at is in film time; x and y are its centre and w and h its size, as parts of the frame. Higher tracks sit in front. */

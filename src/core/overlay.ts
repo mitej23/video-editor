@@ -1,13 +1,14 @@
 // Draws text, transitions and effects. The editor's preview and the finished film both use this file, so they match.
 import { COLOURS, type Effect, type Entrance, type Exit, type Transition } from "./catalogue.ts";
-import { FPS } from "./plan.ts";
+import { loops } from "./dive.ts";
+import { FPS, lengthOf } from "./plan.ts";
 import { SIZES, type Layer, type Text, type Video } from "./types.ts";
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export type Tween = { sel: string; from: Record<string, string | number>; to: Record<string, string | number>; at: number; seconds: number; ease: string; stagger?: number };
 
 /** HTML for one text and the motion inside it. Times are from the start of the text. */
-export function drawText(t: Text, id: string, v: Pick<Video, "aspect">, face: { title: string; weight: number; spacing: string; caps: string; stretch: string }) {
+export function drawText(t: Text, id: string, v: Pick<Video, "aspect"> & Partial<Pick<Video, "shots">>, face: { title: string; weight: number; spacing: string; caps: string; stretch: string }) {
   if (t.kind === "scramble") face = WIDE; else if (t.kind === "script") face = SCRIPT; else if (t.kind === "bubble") face = ROUND;
   const [w] = SIZES[v.aspect], c = COLOURS[t.colour], dark = t.colour === "ink", on = dark ? "#fff" : "#15171a", tw: Tween[] = [];
   const words = t.words.split(" "), plainly = esc(t.words), sel = (s: string) => `#${id} ${s}`;
@@ -48,9 +49,11 @@ export function drawText(t: Text, id: string, v: Pick<Video, "aspect">, face: { 
   else rise(".body");
   tw.push({ sel: sel(".leave"), from: { opacity: 1 }, to: { opacity: 0 }, at: Math.max(0, t.seconds - 0.25), seconds: 0.23, ease: "power1.in" });
   const filled = t.kind === "pill" || t.kind === "message", titled = !filled && t.kind !== "place";
+  // Words that stay for a whole looping film never come or go, or they would blink each time it starts again.
+  const stays = t.kind !== "scramble" && !!v.shots && loops(v.shots) && t.start < 0.05 && t.start + t.seconds > lengthOf(v.shots) - 0.05;
   const px = (n: number) => `calc(var(--px, 1px) * ${n.toFixed(1)})`;
   const style = `left:${(t.x * 100).toFixed(2)}%;top:${(t.y * 100).toFixed(2)}%;max-width:${t.kind === "scramble" ? "none" : px(w * 0.84)};font-size:${px((filled || t.kind === "place" ? 54 : 78) * t.size)};--c:${c};--on:${on};color:${filled ? on : t.kind === "marker" ? on : t.kind === "plain" || t.kind === "words" || t.kind === "type" || t.kind === "scramble" || t.kind === "script" || t.kind === "bubble" ? c : "#fff"};${titled ? `font-family:${face.title.replace(/"/g, "'")};font-weight:${face.weight};font-stretch:${face.stretch};letter-spacing:${face.spacing};text-transform:${face.caps}` : "font-family:Outfit;font-weight:600"}`;
-  return { html: `<div id="${id}" class="tx tx-${t.kind}" style="${style}${t.tilt ? `;rotate:${t.tilt.toFixed(1)}deg` : ""}"><div class="leave"><div class="body">${inner}</div></div></div>`, tweens: tw };
+  return { html: `<div id="${id}" class="tx tx-${t.kind}" style="${style}${t.tilt ? `;rotate:${t.tilt.toFixed(1)}deg` : ""}"><div class="leave"><div class="body">${inner}</div></div></div>`, tweens: stays ? [] : tw };
 }
 
 /** Curling handwriting (Ballet) and chunky round letters (Comfortaa). */
@@ -58,7 +61,8 @@ const SCRIPT = { title: `"Trip Script"`, weight: 400, spacing: "0", caps: "none"
 /** Archivo at its widest. */
 export const WIDE = { title: `"Trip Wide"`, weight: 800, spacing: "-0.02em", caps: "uppercase", size: 0.78, stretch: "125%" } as const;
 const WRONG = "MPRCXLQWKZEHNSVD";
-const NOISE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 1.6 0 0 0 -.45'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)'/%3E%3C/svg%3E")`;
+const NOISE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 1.6 0 0 0 -.45'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)'/%3E%3C/svg%3E")`;
+/** Grain is sized with the picture (--px), so the preview shows what the film will, and is coarse enough to survive compression. */
 /** --k runs from 0 to 1 over the shot and --n is its length in frames. */
 export const OVERLAY_CSS = `
 .tx{position:absolute;translate:-50% -50%;width:max-content;text-align:center;line-height:1.12;text-wrap:balance}
@@ -72,9 +76,10 @@ export const OVERLAY_CSS = `
 .tx-scramble small{display:block;font:500 .26em/1 Outfit;letter-spacing:.42em;margin-right:-.42em;color:#fff;text-transform:uppercase}.tx-scramble .up{margin-bottom:.9em}.tx-scramble .down{margin-top:.9em}
 .tx-script{white-space:nowrap;line-height:1}.tx-script b{display:block;-webkit-text-stroke:.022em currentColor;filter:drop-shadow(.012em 0 0 #43203a) drop-shadow(-.012em 0 0 #43203a) drop-shadow(0 .012em 0 #43203a) drop-shadow(0 -.012em 0 #43203a) drop-shadow(0 .03em .05em rgba(0,0,0,.35))}
 .tx-bubble{line-height:.86}.tx-bubble b{display:block;-webkit-text-stroke:.1em #43203a;paint-order:stroke fill}
+.tag{position:absolute;left:4%;right:4%;bottom:6.5%;margin:0;text-align:center;font:500 calc(var(--px,1px)*38)/1.2 Outfit;color:#fff;text-shadow:0 0 calc(var(--px,1px)*10) rgba(0,0,0,.55),0 0 calc(var(--px,1px)*2) rgba(0,0,0,.6)}
 .fx{position:absolute;inset:0;pointer-events:none}
 .fx-vignette::before,.fx-oldfilm::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,transparent 48%,rgba(0,0,0,.62) 108%)}
-.fx-grain::after,.fx-oldfilm::after{content:"";position:absolute;inset:0;background:${NOISE};background-position:calc(round(down,var(--k)*var(--n)/2,1)*137px) calc(round(down,var(--k)*var(--n)/2,1)*89px);opacity:.34;mix-blend-mode:overlay}
+.fx-grain::after,.fx-oldfilm::after{content:"";position:absolute;inset:0;background:${NOISE};background-size:calc(var(--px,1px)*720) calc(var(--px,1px)*720);background-position:calc(round(down,var(--k)*var(--n)/2,1)*var(--px,1px)*307) calc(round(down,var(--k)*var(--n)/2,1)*var(--px,1px)*199);opacity:.34;mix-blend-mode:overlay}
 .fx-oldfilm::after{opacity:.6}.fx-oldfilm{background:rgba(255,226,170,calc(.05 + .035*sin(var(--k)*var(--n)*1.7)))}
 .fx-leak{overflow:hidden;mix-blend-mode:screen}.fx-leak::before{content:"";position:absolute;inset:-30%;background:radial-gradient(ellipse 38% 60% at 50% 40%,rgba(255,150,60,.75),rgba(255,70,40,.32) 45%,transparent 72%);transform:translateX(calc(var(--k)*130% - 65%)) rotate(14deg)}
 `;

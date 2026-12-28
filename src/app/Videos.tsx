@@ -14,7 +14,7 @@ import { SyncPlayer } from "./SyncPlayer.tsx";
 import { library, type Stack } from "./Watch.tsx";
 
 type Send = (url: string, body?: unknown) => Promise<boolean>;
-const SHAPES: Record<Aspect, string> = { "9:16": "Vertical", "4:5": "Tall post", "16:9": "Widescreen" };
+const SHAPES: Record<Aspect, string> = { "9:16": "Vertical", "4:5": "Tall post", "1:1": "Square", "16:9": "Widescreen" };
 
 /** Starts a new video from one clip and opens it. */
 export async function buildOn(p: View, clip: string, send: Send, onError: (m: string) => void) {

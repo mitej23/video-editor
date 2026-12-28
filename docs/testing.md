@@ -27,3 +27,4 @@
 - Python's `http.server` cannot serve parts of a file, so videos do not seek. Use `npm run site`.
 - macOS has no `timeout` command, and zsh does not split variables into words (`${=name}` does).
 - Agents cannot read or empty the Trash.
+- Fine texture such as grain can vanish in the final compression. Judge it in the finished file, not the preview.
