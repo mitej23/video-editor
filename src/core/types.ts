@@ -23,6 +23,7 @@ export type Shot = {
   zoom: number; // 1 = the framing alone; more goes closer, around the focus
   caption: string;
   spot?: Spot; // only for a dive: where this shot sits inside the one before
+  wall?: Piece[]; // pictures floating over this shot, which goes dark; at the end the film flies into the first one
   run?: Piece[]; each?: number; // a flash sequence: these pictures in turn, each on screen for this long, filling the shot and starting over if they run out
 };
 /** A clip on top of the main row. at is in film time; x and y are its centre and w and h its size, as parts of the frame. Higher tracks sit in front. */

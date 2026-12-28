@@ -1,5 +1,5 @@
 // Claude proposes; this file makes sure what gets built is always possible.
-import { SPOT, loops } from "./dive.ts";
+import { SPOT, diving, loops } from "./dive.ts";
 import { COLOURS, EFFECTS, ENTRANCES, EXITS, STICKERS, TRACKS, TEXTS, TRANSITIONS, VOICES, kindInfo } from "./catalogue.ts";
 import { NEUTRAL, clamp, tidyGrade, type Grade } from "./grade.ts";
 import { SOUNDS } from "./sounds.ts";
@@ -25,9 +25,10 @@ function tidyText(raw: Partial<Text>, total: number): Text | null {
 function tidyRun(raw: Partial<Shot>, clips: Map<string, Clip>): { run: Piece[]; each: number } | null {
   if (!Array.isArray(raw.run)) return null;
   const each = num(raw.each, 2 / FPS, 1, 5 / FPS);
-  const run = (raw.run as Partial<Piece>[]).flatMap((x) => { const c = clips.get(String(x?.clip)); return c ? [{ clip: c.id, start: c.kind === "photo" ? 0 : num(x.start, 0, Math.max(0, c.seconds - each - 0.15), 0), focusX: num(x.focusX, 0, 1, 0.5), focusY: num(x.focusY, 0, 1, 0.5) }] : []; }).slice(0, 80);
+  const run = tidyPieces(raw.run, clips, each);
   return run.length ? { run, each } : null;
 }
+const tidyPieces = (raw: unknown, clips: Map<string, Clip>, each: number): Piece[] => (Array.isArray(raw) ? raw as Partial<Piece>[] : []).flatMap((x) => { const c = clips.get(String(x?.clip)); return c ? [{ clip: c.id, start: c.kind === "photo" ? 0 : num(x.start, 0, Math.max(0, c.seconds - each - 0.15), 0), focusX: num(x.focusX, 0, 1, 0.5), focusY: num(x.focusY, 0, 1, 0.5) }] : []; }).slice(0, 80);
 /** Which picture of a flash sequence shows when, in whole frames. The pace may fall between frames without drifting off the beat. */
 export function flashes(s: Pick<Shot, "run" | "each" | "seconds">): { piece: Piece; from: number; to: number }[] {
   const run = s.run ?? [], end = Math.round(s.seconds * FPS), step = (s.each ?? 5 / FPS) * FPS, out: { piece: Piece; from: number; to: number }[] = [];
@@ -44,7 +45,7 @@ export function tidyGrades(raw: unknown, v: Pick<Video, "shots" | "layers">): Pi
   const all = (raw ?? {}) as Record<string, ClipGrade | undefined>, own = clipsOf(v).flatMap((id) => (Object.hasOwn(all, id) && all[id]?.grade ? [[id, { grade: tidyGrade(all[id].grade), ...(typeof all[id].from === "string" && { from: all[id].from }) }] as const] : []));
   return own.length ? { grades: Object.fromEntries(own) } : {};
 }
-export const clipsOf = (v: Pick<Video, "shots" | "layers">) => [...new Set([...v.shots, ...v.layers].flatMap((s) => (s.run ? s.run.map((x) => x.clip) : [s.clip])))];
+export const clipsOf = (v: Pick<Video, "shots" | "layers">) => [...new Set([...v.shots, ...v.layers].flatMap((s) => (s.run ? s.run.map((x) => x.clip) : [s.clip, ...("wall" in s && s.wall ? s.wall.map((x) => x.clip) : [])])))];
 /** The size of the picture itself, inside any black bars. */
 export const pictureSize = (v: Pick<Video, "aspect" | "bars">): [number, number] => { const [w, h] = SIZES[v.aspect]; return v.bars && w < h ? [w, Math.round((w * 9) / 32) * 2] : [w, h]; };
 
@@ -103,10 +104,11 @@ function tidyShot(raw: Partial<Shot>, clips: Map<string, Clip>): Shot | null {
   // Rounded so that tidying a shot twice changes nothing.
   const seconds = Math.min(frame(num(raw.seconds, MIN_SHOT, 120, 2)), Math.floor(((usable - start) / speed) * FPS + 1e-6) / FPS);
   if (seconds < MIN_SHOT - 0.02) return null;
+  const wall = tidyPieces(raw.wall, clips, 0.1).slice(0, 60);
   const transition = one(TRANSITIONS, raw.transition, (raw as { dissolve?: boolean }).dissolve === true ? "dissolve" : "cut") as Shot["transition"], dives = transition === "dive";
   return {
     clip: clip.id, start, seconds, speed, focusX: num(raw.focusX, 0, 1, 0.5), focusY: num(raw.focusY, 0, 1, 0.5),
-    fit: raw.fit === "blur" ? "blur" : "fill", ...(dives && { spot: { x: num(raw.spot?.x, 0, 1, SPOT.x), y: num(raw.spot?.y, 0, 1, SPOT.y), size: num(raw.spot?.size, 0.05, 0.5, SPOT.size) } }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
+    fit: raw.fit === "blur" ? "blur" : "fill", ...(wall.length > 1 && { wall }), ...(dives && { spot: { x: num(raw.spot?.x, 0, 1, SPOT.x), y: num(raw.spot?.y, 0, 1, SPOT.y), size: num(raw.spot?.size, 0.05, 0.5, SPOT.size) } }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
     sound: clip.audio && speed === 1 ? num(raw.sound, 0, 1, 0) : 0, transition, effect: one(EFFECTS, raw.effect, "none"), zoom: num(raw.zoom, 1, 4, 1), caption: text(raw.caption, 70),
   };
 }
@@ -211,19 +213,20 @@ export function layout(shots: Shot[]) {
 }
 export const lengthOf = (shots: Shot[]) => { const l = layout(shots).at(-1); return l ? frame(l.start + l.seconds) : 0; };
 
-/** Moves each cut to the nearest beat when the clip has enough footage and the change is small. */
+/** Moves each cut to the nearest beat when the clip has enough footage and the change is small. Measured from where each cut was meant to be, so the film keeps its length. Dives keep one steady pace instead. */
 export function snapToBeat(shots: Shot[], song: Song, musicStart: number, clips: Map<string, Clip>): Shot[] {
   const beat = 60 / song.bpm;
   const phase = (((song.first - musicStart) % beat) + beat) % beat;
   const out: Shot[] = [];
+  const meant = layout(shots);
   let t = 0;
   shots.forEach((s, i) => {
     const overlap = overlaps(s) && i ? Math.min(DISSOLVE, s.seconds / 2, out[i - 1].seconds / 2) : 0;
-    const start = t - overlap, end = start + s.seconds;
+    const start = t - overlap, end = meant[i].start + s.seconds;
     const target = phase + Math.round((end - phase) / beat) * beat;
     const seconds = frame(target - start), clip = clips.get(s.clip)!;
     const fits = !!s.run || clip.kind === "photo" || s.start + seconds * s.speed <= clip.seconds - 0.05;
-    const next = seconds >= MIN_SHOT && fits && Math.abs(seconds - s.seconds) <= Math.max(Math.min(0.35, s.seconds * 0.8), s.seconds * 0.3) ? { ...s, seconds } : s;
+    const next = !diving(shots, i) && seconds >= MIN_SHOT && fits && Math.abs(seconds - s.seconds) <= Math.max(Math.min(0.35, s.seconds * 0.8), s.seconds * 0.3) ? { ...s, seconds } : s;
     out.push(next);
     t = start + next.seconds;
   });

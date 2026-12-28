@@ -5,6 +5,7 @@ import { photoFile } from "./catalogue.ts";
 import { STICKER_CSS, drawSticker } from "./stickers.ts";
 import { SIZES, type Video } from "./types.ts";
 import { SAY_CSS, drawLine } from "./voices.ts";
+import { WALL_CSS, camera, cameraEase, drawWall } from "./wall.ts";
 
 const FONTS = {
   editorial: { title: `"Playfair Display"`, weight: 700, spacing: "-0.02em", caps: "none", size: 1, stretch: "normal" },
@@ -54,7 +55,8 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = [], frozen: bo
     // Each shot runs on beneath the next one, so rounding can never leave a black frame at a cut.
     const last = i === v.shots.length - 1;
     const deep = diving(v.shots, i), film = frozen[i] ? "" : `<video id="${id}" class="clip" src="assets/${id}.mp4" data-start="${p.start.toFixed(4)}" data-duration="${(p.seconds + (last ? 0 : SPARE)).toFixed(4)}" data-track-index="${i % 3 + 10}" playsinline muted></video>`;
-    pic.push(`<div class="frame" id="${id}-frame" style="${z(i + 1)}${deep ? ";transform-origin:0 0" : ""}">${deep ? `<img src="assets/${id}.jpg" alt="">` : ""}${film}${drawEffect(s.effect, `${id}-fx`, Math.round(p.seconds * 30))}${deep && s.caption ? `<p class="tag">${esc(s.caption)}</p>` : ""}</div>`);
+    pic.push(`<div class="frame" id="${id}-frame" style="${z(i + 1)}${deep ? ";transform-origin:0 0" : ""}">${deep ? `<img src="assets/${id}.jpg" alt="">` : ""}${film}${s.wall ? drawWall(s.wall.map((_, k) => `assets/${id}-wall${k + 1}.jpg`), p.seconds, [pw, ph]) : ""}${drawEffect(s.effect, `${id}-fx`, Math.round(p.seconds * 30))}${deep && s.caption ? `<p class="tag">${esc(s.caption)}</p>` : ""}</div>`);
+    if (s.wall) tl.push(`tl.fromTo("#${id}-frame .wall",{"--t":0},{"--t":${p.seconds.toFixed(4)},duration:${p.seconds.toFixed(4)},ease:"none"},${p.start.toFixed(4)});`, `tl.fromTo("#${id}-frame .wall",{"--cam":${camera(0)}},{"--cam":${camera(1)},duration:${p.seconds.toFixed(4)},ease:${cameraEase()}},${p.start.toFixed(4)});`);
     if (s.effect !== "none") tl.push(`tl.fromTo("#${id}-fx",{"--k":0},{"--k":1,duration:${p.seconds.toFixed(3)},ease:"none"},${p.start.toFixed(4)});`);
     // Hidden outside its own time, or its effect would sit on top of earlier shots.
     if (i) tl.push(`tl.set("#${id}-frame",{visibility:"hidden"},0);`);
@@ -130,7 +132,7 @@ html,body{margin:0;background:#000}
 @font-face{font-family:"Trip Round";src:url(assets/round.woff2) format("woff2");font-weight:700}
 #pic{position:absolute;overflow:hidden;z-index:1;left:0;top:${(h - ph) / 2}px;width:${pw}px;height:${ph}px}
 .frame,.over{position:absolute;inset:0}.frame{overflow:hidden}.lay{position:absolute;overflow:hidden}
-${OVERLAY_CSS}${STICKER_CSS}${SAY_CSS}.frame>:is(video,img){position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+${OVERLAY_CSS}${STICKER_CSS}${SAY_CSS}${WALL_CSS}.frame>:is(video,img){position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
 .title,.caption{position:absolute;inset:0;display:flex;padding:${Math.round(h * 0.12)}px ${Math.round(w * (tall ? 0.15 : 0.1))}px ${Math.round(h * (tall ? 0.23 : 0.12))}px;box-sizing:border-box}
 .title{align-items:${v.aspect === "16:9" ? "flex-end" : "center"};justify-content:${v.aspect === "16:9" ? "flex-start" : "center"};text-align:${v.aspect === "16:9" ? "left" : "center"};background:linear-gradient(rgba(0,0,0,.12),rgba(0,0,0,.42))}
 .title.end{align-items:center;justify-content:center;text-align:center}

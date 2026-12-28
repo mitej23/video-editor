@@ -9,18 +9,18 @@ import { Slider } from "./controls.tsx";
 import { Act } from "./kit.tsx";
 
 /** The pictures of a flash sequence and how fast they pass. */
-export function FlashPanel({ p, s, music, onGrab, onChange }: { p: View; s: Pick<Shot, "run" | "each" | "seconds">; music: string; onGrab: () => void; onChange: (x: { run?: Piece[]; each?: number }) => void }) {
-  const [at, setAt] = useState(-1), [seed, setSeed] = useState(1), run = s.run!, each = s.each!, shown = flashes(s).length, clip = (id: string) => p.clips.find((c) => c.id === id), one = run[at], beat = p.songs.find((x) => x.file === music)?.bpm;
+export function FlashPanel({ p, s, music, wall, onGrab, onChange }: { p: View; s: Pick<Shot, "run" | "each" | "seconds">; music: string; wall?: boolean; onGrab: () => void; onChange: (x: { run?: Piece[]; each?: number }) => void }) {
+  const [at, setAt] = useState(-1), [seed, setSeed] = useState(1), run = s.run!, each = s.each ?? 1, shown = wall ? run.length : flashes(s).length, clip = (id: string) => p.clips.find((c) => c.id === id), one = run[at], beat = p.songs.find((x) => x.file === music)?.bpm;
   const step = (next: Piece[]) => { onGrab(); onChange({ run: next }); }, set = (patch: Partial<Piece>) => onChange({ run: run.map((x, i) => (i === at ? { ...x, ...patch } : x)) });
   const move = (by: number) => { const next = [...run], [x] = next.splice(at, 1); next.splice(at + by, 0, x); step(next); setAt(at + by); };
   const missing = shown - run.length, c = one && clip(one.clip);
   // The nearest pace that divides the beat evenly.
   const onBeat = beat ? [1, 2, 3, 4, 6, 8].map((k) => 60 / beat / k).filter((x) => x >= 2 / 30).reduce((a, b) => (Math.abs(b - each) < Math.abs(a - each) ? b : a)) : 0;
   return <>
-    <h3>Flash sequence</h3>
-    <Slider label="Each picture lasts" hint="Shorter is faster" min={2 / 30} max={1} step={1 / 30} value={each} show={`${each.toFixed(2)} s`} onStart={onGrab} onChange={(x) => onChange({ each: x })} />
-    {onBeat > 0 && <Act size="sm" className="-ml-2.5" disabled={Math.abs(onBeat - each) < 1e-4} onClick={() => { onGrab(); onChange({ each: onBeat }); }}><MusicNote aria-hidden />Match the song's beat</Act>}
-    <p className="dim small">{missing > 0 ? `${shown} flashes from ${run.length} pictures, so some come round again.` : missing < 0 ? `Only the first ${shown} of ${run.length} pictures fit. Make it longer or faster to see the rest.` : `${shown} pictures, each shown once.`}</p>
+    <h3>{wall ? "Wall of pictures" : "Flash sequence"}</h3>
+    {!wall && <Slider label="Each picture lasts" hint="Shorter is faster" min={2 / 30} max={1} step={1 / 30} value={each} show={`${each.toFixed(2)} s`} onStart={onGrab} onChange={(x) => onChange({ each: x })} />}
+    {!wall && onBeat > 0 && <Act size="sm" className="-ml-2.5" disabled={Math.abs(onBeat - each) < 1e-4} onClick={() => { onGrab(); onChange({ each: onBeat }); }}><MusicNote aria-hidden />Match the song's beat</Act>}
+    <p className="dim small">{wall ? `${run.length} pictures over this shot. The film flies into the first one at the end.` : missing > 0 ? `${shown} flashes from ${run.length} pictures, so some come round again.` : missing < 0 ? `Only the first ${shown} of ${run.length} pictures fit. Make it longer or faster to see the rest.` : `${shown} pictures, each shown once.`}</p>
     <ol className="flashes">{run.map((x, i) => <li key={i}><button aria-pressed={i === at} data-out={i >= shown} aria-label={`Picture ${i + 1}: ${p.notes[x.clip]?.what ?? nameOf(clip(x.clip)?.file ?? "")}`} onClick={() => setAt(i === at ? -1 : i)}><img src={`/files/${p.slug}/thumb/${x.clip}`} alt="" loading="lazy" /></button></li>)}
       <li><Popover><PopoverTrigger asChild><Act label="Add a picture" variant="secondary" className="h-full w-full"><Plus /></Act></PopoverTrigger><PopoverContent align="end" className="w-80 p-3"><PopoverTitle className="mb-2">Add a picture</PopoverTitle>
         <div className="flashes choose">{p.clips.map((x) => <button key={x.id} aria-label={p.notes[x.id]?.what ?? nameOf(x.file)} title={p.notes[x.id]?.what} onClick={() => step([...run, { clip: x.id, start: p.notes[x.id]?.moments[0]?.start ?? 0, focusX: 0.5, focusY: 0.5 }])}><img src={`/files/${p.slug}/thumb/${x.id}`} alt="" loading="lazy" /></button>)}</div></PopoverContent></Popover></li></ol>

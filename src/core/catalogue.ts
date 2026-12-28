@@ -132,6 +132,7 @@ ${lines(ENTRANCES)}
 ${lines(EXITS)}
   come and go are how many seconds arriving and leaving take (usually 0.4 and 0.25).
   person true shows only the people in the clip, cut out of their background. Put it over the same clip, same start, same place and same seconds as the shot below, on a higher track than anything that should pass behind the person. Only works when the person is large in the picture and it is a video.
+- wall, on a shot: 25 to 45 pictures { clip, start, focusX, focusY } that pop up as small cards at different depths over this shot, which goes dark, and keep changing while the camera drifts in. At the end it flies into the FIRST picture until it fills the screen, so make that one simple and striking, and cut to a flash sequence right after. For an opening of 5 to 8 seconds, best in 16:9. The shot itself should be calm and nearly still.
 - run and each, on a shot or layer: a flash sequence. run is a list of pictures { clip, start, focusX, focusY } shown in turn, each for \`each\` seconds (0.1 to 0.3; 0.167 is fast), for the whole length of the shot. Set clip and start to the first one, sound 0 and speed 1. Always use this for anything quicker than 0.5 s a picture, never many tiny shots. Neighbours should differ strongly in colour, scale and subject.
 - sounds: effects placed in film time. at, seconds, volume 0 to 1, every (gap between ticks, else 0.07). Line them up exactly with what they belong to. None in calm films. kind is one of:
 ${Object.entries(SOUNDS).map(([k, e]) => `  ${k}: ${e.use}`).join("\n")}

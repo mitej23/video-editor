@@ -4,12 +4,12 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { problems, settle } from "../src/core/check.ts";
 import { NEUTRAL, tidyGrade, toCube, type Grade } from "../src/core/grade.ts";
-import { lengthOf, clipsOf, flashes, lookToGrade, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
+import { lengthOf, clipsOf, flashes, lookToGrade, pictureSize, shapeOf, slugify, tidyGrades, tidyPlan, tidyVideo } from "../src/core/plan.ts";
 import { SIZES, type Built, type Clip, type ClipGrade, type Notes, type Plan, type Project, type Song, type Summary, type Video } from "../src/core/types.ts";
 import { isGot, tidyGuide } from "../src/core/guide.ts";
 import { correct, matchUp, scout, another as askAnother, colour as askColour, plan as askPlan, revise as askRevise, watch } from "./claude.ts";
 import { keepEdits, keepFiles, keepLatest, keptAt, keptTrips, returnFiles } from "./backup.ts";
-import { momentOf, colouredThumb, exists, flashRun, listMade, readClip, saveJson, scan, sheet } from "./footage.ts";
+import { momentOf, colouredThumb, exists, flashRun, listMade, readClip, saveJson, scan, sheet, wallSize, wallStill } from "./footage.ts";
 import { factsOf } from "./facts.ts";
 import { cleanLink, fetchLink } from "./link.ts";
 import { measuredIn, study } from "./refs.ts";
@@ -434,6 +434,13 @@ export function runCopy(p: Live, raw: string) {
   const film = p.plan?.videos.find((x) => x.id === o.film);
   const byId = new Map(p.clips.map((c) => [c.id, c]));
   return flashRun(p.folder, studio(p.slug), { list: flashes(s).map(({ piece, from, to }) => ({ ...piece, clip: byId.get(piece.clip)!, frames: to - from })), zoom: s.zoom, box: [w, h], cube: (id) => toCube(o.plain ? NEUTRAL : ownGrade(p, film ?? {}, id) ?? lookToGrade(v!.look), id) });
+}
+
+/** The editor's copy of one picture on a wall, coloured like the film. */
+export function wallCopy(p: Live, raw: string) {
+  const o = JSON.parse(raw), v = tidyVideo({ title: "wall", look: o.look, aspect: o.aspect, bars: o.bars, shots: [{ clip: o.clip, start: 0, seconds: 1, wall: [o, o] }] } as never, p.clips, [], "wall", false), x = v?.shots[0]?.wall?.[0], c = p.clips.find((k) => k.id === x?.clip);
+  if (!v || !x || !c) throw new UserError("That picture is no longer in this trip.");
+  return wallStill(p.folder, studio(p.slug), c, x, wallSize(pictureSize(v), o.first === true), toCube(o.plain ? NEUTRAL : ownGrade(p, p.plan?.videos.find((k) => k.id === o.film) ?? {}, c.id) ?? lookToGrade(v.look), c.id));
 }
 
 const LIKE = "Rebuild this film to follow its references as closely as this footage allows: same structure, pace, frame shape, title treatment and sounds. Change length, shots, layers, texts and look freely.";

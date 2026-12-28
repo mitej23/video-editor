@@ -195,7 +195,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
     const i = Math.max(0, places.findLastIndex((x) => x.start <= h.t)), s = v.shots[i], first = frame(h.t - places[i].start);
     if (first < MIN_SHOT || s.seconds - first < MIN_SHOT) return;
     remember();
-    const second = { ...s, key: ++keyed, start: clips.get(s.clip)?.kind === "photo" || s.run ? s.start : s.start + first * s.speed, ...rest(s, first), seconds: frame(s.seconds - first), transition: "cut" as const, caption: "" };
+    const second = { ...s, key: ++keyed, start: clips.get(s.clip)?.kind === "photo" || s.run ? s.start : s.start + first * s.speed, wall: undefined, ...rest(s, first), seconds: frame(s.seconds - first), transition: "cut" as const, caption: "" };
     put(withShots(v, v.shots.toSpliced(i, 1, { ...s, seconds: first }, second))); select("shot", second.key);
   };
   const toggle = () => { if (!h.playing && h.t >= lengthOf(v.shots) - 0.1) h.set(0, true); else h.set(h.t, !h.playing); };
@@ -285,6 +285,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             <Popover open={adding} onOpenChange={setAdding}><PopoverTrigger asChild><Act className="worded" aria-label="Add effects" tip="Flash sequences, strips, cut-out people and sounds"><Sparkle aria-hidden /><span>Effects</span></Act></PopoverTrigger>
               <PopoverContent align="start" className="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[440px] max-w-[92vw] gap-0 overflow-auto p-2" onClick={(e) => { if ((e.target as HTMLElement).closest("button")) setAdding(false); }}><PopoverTitle className="px-2.5 pt-1 pb-1.5">Add at the playhead</PopoverTitle>
                 <Option title="Flash sequence" text="Your best moments, six a second, as one shot" onClick={() => insert(runOf(3))} />
+                <Option title="Wall of pictures" text="Your best moments float over this shot, then the film flies into one" disabled={!!under().s.run} onClick={() => { const { s } = under(); remember(); change({ wall: flash(36) }, (s as Row).key); select("shot", (s as Row).key); }} />
                 <Option title="Opening slit" text="A thin band that opens, with flashes inside" onClick={addSlit} />
                 <Option title="Six strips" text="Tall strips that snap in, then close to a line" disabled={v.layers.length > 34} onClick={addStrips} />
                 <Option title="Keep the person in front" text="Cuts them out of this shot, so layers pass behind" disabled={!!under().s.run || clips.get(under().s.clip)?.kind !== "video"} onClick={addPerson} />
@@ -310,6 +311,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             {!shot.run && clip.kind === "video" && room - shot.seconds * shot.speed > 0.05 && <Amount label="Part of the clip" hint="Slides through the clip without changing the length" value={shot.start} min={0} max={Math.max(0.01, room - shot.seconds * shot.speed)} show={`from ${shot.start.toFixed(1)} s`} onStart={remember} onChange={(start) => { change({ start }); h.set(places[at].start + places[at].overlap + 0.001, false); }} />}
             <Amount label="Length" hint="How long this shot is on screen" value={shot.seconds} min={MIN_SHOT} max={Math.max(MIN_SHOT + 0.1, longest)} show={`${shot.seconds.toFixed(1)} s`} onStart={remember} onChange={(x) => change({ seconds: Math.min(frame(x), Math.floor(longest * 30) / 30) })} />
             {shot.run && <FlashPanel key={shot.key} p={p} s={shot} music={v.music} onGrab={remember} onChange={(x) => change(x)} />}
+            {shot.wall && <><FlashPanel key={`wall${shot.key}`} p={p} s={{ run: shot.wall, seconds: shot.seconds }} wall music="" onGrab={remember} onChange={(x) => x.run && change({ wall: x.run })} /><Act size="sm" className="-ml-2.5" onClick={() => step({ wall: undefined })}><Trash aria-hidden />Remove the wall</Act></>}
             <h3>Picture</h3>
             {choose("Framing", shot.fit, [["fill", "Fill the screen"], ["blur", "Whole picture, blurred edges"]], (fit) => step({ fit }))}
             <Zoomed s={shot} clip={clip} box={[w, hh]} fit={shot.fit} still={!!shot.run} onGrab={remember} onChange={(x) => change(x)} />

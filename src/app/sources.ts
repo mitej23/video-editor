@@ -13,4 +13,6 @@ export function needs(p: View, v: Pick<Video, "id" | "look" | "aspect" | "bars">
   for (let i = 0; i < colours.length; i++) g = (g * 31 + colours.charCodeAt(i)) | 0;
   return `run?d=${encodeURIComponent(JSON.stringify(d))}&g=${g}`;
 }
+/** The pictures of a wall, as the film will show them. */
+export const wallOf = (p: View, v: Pick<Video, "id" | "look" | "aspect" | "bars">, s: Pick<Shot, "wall">, plain = false) => (s.wall ?? []).map((x, i) => `/files/${p.slug}/wall?d=${encodeURIComponent(JSON.stringify({ ...x, start: Math.round(x.start * 100) / 100, ...(!i && { first: true }), ...(plain ? { plain } : { look: v.look }), film: v.id, aspect: v.aspect, bars: v.bars, g: plain ? 0 : p.plan?.videos.find((k) => k.id === v.id)?.grades?.[x.clip]?.grade ?? p.tripLook }))}`);
 export const urlOf = (slug: string, need: string) => `/files/${slug}/${/^(run\?|cut\/)/.test(need) ? need : `proxy/${need}`}`;

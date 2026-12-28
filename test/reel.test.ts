@@ -78,3 +78,20 @@ test("a dive zooms into the next picture without a jump, and a loop ends where i
   const plain = [{ transition: "cut" as const }, { transition: "dive" as const }, { transition: "cut" as const }];
   assert.deepEqual([0, 1, 2].map((i) => diving(plain, i)), [true, true, false]); assert.deepEqual(dive(plain, 1, 0.5), [{ i: 1, x: 0, y: 0, s: 1 }]);
 });
+test("a wall of pictures ends with its first picture filling the screen, and nothing covers it before", async () => {
+  const { camera, cameraEase, drawWall, reach, seen, wall } = await import("../src/core/wall.ts");
+  for (const ratio of [16 / 9, 1, 9 / 16]) {
+    const S = 7.1, cards = wall(36, S, ratio), tall = 1 / ratio; assert.ok(cards.length > 35, `${cards.length}`); assert.deepEqual(cards, wall(36, S, ratio));
+    const end = seen(cards[0], 1)!; assert.ok(Math.abs(end.w - 1) < 1e-6 && end.x === 0 && end.y === 0);
+    for (let k = 0; k <= 1; k += 0.02) { const a = seen(cards[0], k)!; assert.ok(Math.abs(a.w - reach(k)) < 1e-9);
+      for (const c of cards.slice(1)) { const b = seen(c, k); if (!b || c.z < 0 || c.shows[0].at > k * S) continue; assert.ok(Math.abs(b.x) > (a.w + b.w) / 2 - 1e-6 || Math.abs(b.y) > ((a.w + b.w) / 2) * tall - 1e-6, `covered at ${k}`); } }
+  }
+  const ease = eval(cameraEase()) as (k: number) => number; for (const k of [0, 0.4, 0.9, 1]) assert.ok(Math.abs(camera(0) + (camera(1) - camera(0)) * ease(k) - camera(k)) < 1e-9);
+  assert.ok(drawWall(["a.jpg", "b.jpg"], 5, [1920, 1080]).includes("b.jpg"));
+});
+test("matching the beat never changes how long a film is by more than a beat, and leaves dives alone", async () => {
+  const { snapToBeat, lengthOf } = await import("../src/core/plan.ts"), song = { file: "s", seconds: 60, bpm: 126.8, first: 0.1 }, clips = new Map([["a", { id: "a", kind: "video", seconds: 30 }]]) as never;
+  const shots = (transition: string) => Array.from({ length: 12 }, () => ({ clip: "a", start: 1, seconds: 2.2, speed: 1, transition })) as never;
+  const cut = snapToBeat(shots("cut"), song, 0, clips); assert.ok(Math.abs(lengthOf(cut) - 26.4) <= 60 / song.bpm, `${lengthOf(cut)}`); assert.notDeepEqual(cut, shots("cut"));
+  assert.deepEqual(snapToBeat(shots("dive"), song, 0, clips), shots("dive"));
+});

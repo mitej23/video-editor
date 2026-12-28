@@ -34,4 +34,13 @@ When the reference looks like a scrapbook (cut-out objects, paper, handwriting):
 - Paper section: a cloth, then a print of the traveller at size 0.68 to 0.75 with tilt -8 to 8, a "bubble" word and an arrow whose head touches the print, then a postcard over it. All in stickers; the shot below them is hidden, so one plain shot will do. 3 to 5 s in all.
 - Cut-outs work best for one clear thing: a person near the camera, somebody on a scooter, a boat side on. Not for scenery, crowds or anything small. Use the traveller first and strangers never.
 - Stops: the name in "bubble", white, blush or pink, two short lines at most, exactly level (no tilt), placed where the picture is calm, at another spot at each stop. One cut-out or small picture at every second stop is enough.
+When pictures sit inside pictures and the film zooms without ever stopping (each picture already holds the next one, small):
+- Every shot has transition "dive", all the same length, about 2.2 s. Make the first shot a dive too when the reference ends on its first picture: the film then loops.
+- spot is where this shot waits inside the one BEFORE it. Choose it by looking at that earlier picture: an empty, even part such as sky, sea or dark ground, never over a face or the subject. Size about 0.13. Move it to another corner from picture to picture.
+- 10 to 14 pictures, each clear at a tiny size: one subject, strong shape. Neighbours differ in colour. Prefer 4K clips, because the film goes close.
+- Words that stay still run for the whole film, at the left and right edges at half height, size about 0.5. A date or place that belongs to one picture is that shot's caption.
+When many small pictures float over a dark, still scene and the film then rushes into one of them:
+- One calm, nearly still shot of 5 to 8 s with a wall of 25 to 45 pictures. Its first picture is the one the film flies into: simple and striking, and in keeping with the reference's own.
+- Cut straight to a flash sequence, each 0.1 to 0.13, for about 5 s, then one quiet strong picture for 1 s to end on. Land the rush exactly on the loudest moment of the sound.
+- Vary the wall and the flashes: the same sign, stage or view more than twice is noticed.
 Colour: match the depth of the reference. A dark teal reel needs about exposure -0.15, contrast 0.25, saturation 1 and goldTeal 0.5; half of that looks washed out beside it.

@@ -32,3 +32,4 @@ What was chosen and why, so it is not reopened by accident. Newest last. "User" 
 | **The voice is Kokoro, on this Mac** (user) | Free, offline and open (Apache 2.0). The timed version of the model says when each word is spoken, so captions need no second tool. |
 | **Stickers come from the traveller's own clips first**, then a few public-domain photos | It is their trip, and the app can be given to others without asking anyone. |
 | **Haiku watches and Sonnet edits** (user, after seeing the second round) | Close to Opus once the checks and skills are in place, and cheaper. Colours and shot lists stay on Opus until compared. |
+| **Anything a video has must be possible to make and change in the editor** (user) | An effect only code or a model can make is a dead end for the person editing. The wall of pictures broke this rule. Plan: `research/2026-12-29-editable-effects.md`, not agreed yet. |

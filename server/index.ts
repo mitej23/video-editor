@@ -12,7 +12,7 @@ import { clipsOf, tidyVoice } from "../src/core/plan.ts";
 import { pipeline } from "node:stream/promises";
 import { createServer } from "vite";
 import { exists, kindOf, posterPath, proxy, sample, strip, wave } from "./footage.ts";
-import { keepAll, lostTrips, restore, findShots, fromPlan, guideFrame, planShots, swapGuide, tickShot, HOME, addLook, exportClips, newVideo, copyVideo, dropVideo, revive, colourFor, setGrades, thumbOf, findClip, findMade, trashMade, addLink, setRefs, goBack, runCopy, setEdit, setGrade, setTripLook, build, change, create, direct, halt, list, open, publicView, refresh } from "./projects.ts";
+import { keepAll, lostTrips, restore, findShots, fromPlan, guideFrame, planShots, swapGuide, tickShot, HOME, addLook, exportClips, newVideo, copyVideo, dropVideo, revive, colourFor, setGrades, thumbOf, findClip, findMade, trashMade, addLink, setRefs, goBack, runCopy, wallCopy, setEdit, setGrade, setTripLook, build, change, create, direct, halt, list, open, publicView, refresh } from "./projects.ts";
 import { UserError } from "./run.ts";
 
 const PORT = Number(process.env.PORT ?? 4800), ROOT = path.resolve(import.meta.dirname, "..");
@@ -116,6 +116,10 @@ app.get("/files/:slug/voice/:file", async (req, res) => {
 // Speaks a video's lines and says how long each takes. Nothing is saved with the video here.
 app.post("/api/projects/:slug/speak", json, async (req, res) => { const p = await open(req.params.slug), v = tidyVoice(req.body?.voice, 600); res.json({ voice: v && await speak(path.join(p.folder, ".studio"), v) }); });
 app.use("/stickers", express.static(path.join(ROOT, "stickers")));
+app.get("/files/:slug/wall", async (req, res) => {
+  const f = await wallCopy(await open(req.params.slug), String(req.query.d ?? ""));
+  res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });
+});
 app.get("/files/:slug/run", async (req, res) => {
   const f = await runCopy(await open(req.params.slug), String(req.query.d ?? ""));
   res.sendFile(path.basename(f), { root: path.dirname(f), dotfiles: "allow", maxAge: "1d" });

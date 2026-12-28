@@ -7,7 +7,7 @@ import { toCube, type Grade } from "../src/core/grade.ts";
 import { FPS, bare, clipsOf, flashes, lengthOf, lookToGrade, pictureSize } from "../src/core/plan.ts";
 import { play, wav } from "../src/core/sounds.ts";
 import { SIZES, type Clip, type Layer, type Shot, type Video } from "../src/core/types.ts";
-import { BT709, decode, exists, stillPath } from "./footage.ts";
+import { BT709, decode, exists, stillPath, wallSize, wallStill } from "./footage.ts";
 import { matte } from "./person.ts";
 import { stuck } from "./sticker.ts";
 import { spoken } from "./voice.ts";
@@ -66,6 +66,7 @@ export async function make(v: Video, clips: Clip[], folder: string, work: string
     await run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...(c.kind === "photo" ? ["-i", stillPath(work, c.id)] : [...d.input, "-ss", s.start.toFixed(3), "-i", path.join(folder, c.file)]), "-frames:v", "1", "-vf",
       `${d.filter},scale=${even(W * s.zoom)}:${even(H * s.zoom)}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}:(iw-ow)*${s.focusX}:(ih-oh)*${s.focusY},setsar=1,scale=in_color_matrix=bt709:in_range=tv,format=gbrp10le,lut3d=${c.id}.cube,scale=out_color_matrix=bt601:out_range=pc,format=yuvj444p`, "-q:v", "1", "-update", "1", path.join(assets, `shot${i + 1}.jpg`)], { signal, cwd: dir });
   });
+  await pool(v.shots.flatMap((s, i) => (s.wall ?? []).map((x, k) => ({ x, k, i }))), 3, async ({ x, k, i }) => copyFile(await wallStill(folder, work, clipOf(x.clip), x, wallSize([w, h], !k), toCube(gradeOf(x.clip) ?? lookToGrade(v.look), x.clip), signal), path.join(assets, `shot${i + 1}-wall${k + 1}.jpg`)));
   await pool(joins, 3, async ({ name, parts }) => {
     await writeFile(path.join(assets, `${name}.txt`), parts.map((x) => `file '${x}'`).join("\n"));
     await ffmpeg(["-f", "concat", "-i", path.join(assets, `${name}.txt`), "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-g", "15", ...MATCH, "-movflags", "+faststart", path.join(assets, name)], signal);

@@ -10,7 +10,8 @@ import { fades, framing, layout, lengthOf, lookToGrade, pictureSize } from "../c
 import { NEUTRAL } from "../core/grade.ts";
 import { type ClipGrade, SIZES, type Clip, type Layer, type Shot, type Video } from "../core/types.ts";
 import { useGradeCanvas } from "./GradeCanvas.tsx";
-import { needs, urlOf } from "./sources.ts";
+import { needs, wallOf, urlOf } from "./sources.ts";
+import { WALL_CSS, camera, drawWall } from "../core/wall.ts";
 import type { Effects } from "./SoundTools.tsx";
 import { Overlay, type TextRow } from "./TextTools.tsx";
 
@@ -36,6 +37,7 @@ function Flashes({ p, need, ready, slot, first }: { p: View; need: string; ready
   return <>{src ? <video ref={(e) => { slot.video = e; return () => { slot.video = null; }; }} className="shown" src={urlOf(p.slug, src)} playsInline preload="auto" muted /> : <img className="source shown" src={`/files/${p.slug}/thumb/${first}`} alt="" />}
     {!ready && <span className="preparing">Preparing the flashes</span>}</>;
 }
+const Wall = memo(function Wall({ html }: { html: string }) { return <div className="wallbox" dangerouslySetInnerHTML={{ __html: html }} />; });
 /** One graded clip inside a box. Shows a still until its light copy is ready. */
 const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, ratio, from, which }: { from?: { current: Shared | null }; which: number; p: View; own?: ClipGrade; look: Video["look"]; shot: Framed; clip: Clip; ready: boolean; slot: Slot; ratio: number }) {
   const key = JSON.stringify(from ? NEUTRAL : own?.grade ?? p.tripLook ?? lookToGrade(look));
@@ -136,6 +138,7 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
         if (!o) box.style.opacity = !inside ? "0" : String(come.opacity ?? 1);
         if (!o) box.style.clipPath = come.clipPath ?? ""; if (!o) box.style.filter = come.filter ?? ""; if (!o) box.style.translate = come.xPercent ? `${come.xPercent}% 0` : "";
         const part = at / s.seconds;
+        const cards = s.wall && box.querySelector<HTMLElement>(".wall"); if (cards) { cards.style.setProperty("--t", at.toFixed(4)); cards.style.setProperty("--cam", String(camera(part))); }
         box.querySelector<HTMLElement>(".fx")?.style.setProperty("--k", part.toFixed(4));
         if (!o) box.style.transform = s.move === "push" ? `scale(${1 + 0.06 * part})` : s.move === "pull" ? `scale(${1.06 - 0.06 * part})` : "";
         // A clip still being prepared shows its still, and the film plays on.
@@ -172,11 +175,12 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
     <div className="pic" style={{ top: `${(50 * (h - ph)) / h}%`, height: `${(100 * ph) / h}%` }}>
     {[0, 1, 2, 3].map((k) => { const s = v.shots[held[k]], c = s && clips.get(s.clip); return c && <div key={k} className="layer" ref={(e) => { slots[k].box = e; }}>
       {s.run ? <Flashes key={`run${held[k]}`} p={p} need={needs(p, v, s, !!from)} ready={ready.has(needs(p, v, s, !!from))} slot={slots[k]} first={c.id} /> : <Picture from={from} which={-k - 1} p={p} own={v.grades?.[c.id]} look={v.look} shot={s} clip={c} ready={ready.has(c.id)} slot={slots[k]} ratio={pw / ph} />}
+      {s.wall && <Wall html={drawWall(wallOf(p, v, s, !!from).map((x) => x.replaceAll("&", "&amp;")), s.seconds, [pw, ph])} />}
       {s.effect !== "none" && <div className={`fx fx-${s.effect}`} style={{ "--n": Math.round(s.seconds * 30) } as CSSProperties} />}
       {s.caption && diving(v.shots, held[k]) && <p className="tag">{s.caption}</p>}</div>; })}
     {layers.map((l) => { const c = clips.get(l.clip); return c && soon.has(l.key) && <LayerBox from={from} key={l.key} p={p} v={v} l={l} clip={c} ready={ready} slots={over} />; })}
     {!from && <Grips v={v} head={head} clips={clips} hands={hands} />}</div>
-    <style>{OVERLAY_CSS + STICKER_CSS + SAY_CSS}</style>
+    <style>{OVERLAY_CSS + STICKER_CSS + SAY_CSS + WALL_CSS}</style>
     {hands.stickers.map((s) => <StickerOver key={s.key} s={s} slug={p.slug} v={v} head={head} on={s.key === hands.sticker} onPick={() => hands.onSticker(s)} onGrab={hands.onGrab} onPlace={(x, y) => hands.onPlaceSticker(s.key, x, y)} onTurn={(n) => hands.onTurnSticker(s.key, n)} />)}
     {v.voice?.captions && v.voice.lines.map((l, i) => <SayOver key={i} l={l} i={i} head={head} />)}
     <Texts v={v} head={head} />

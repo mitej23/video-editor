@@ -212,6 +212,19 @@ export function flashRun(folder: string, work: string, o: { list: { clip: Clip; 
   }); runs.flight = job.catch(() => {}); return job; });
 }
 
+/** One coloured picture for a wall. The preview and the film show the same file. */
+export function wallStill(folder: string, work: string, c: Clip, x: { start: number; focusX: number; focusY: number }, [w, h]: [number, number], cube: string, signal?: AbortSignal) {
+  const key = createHash("sha1").update(JSON.stringify([c.id, x.start, x.focusX, x.focusY, w, h, cube])).digest("hex").slice(0, 16), d = decode(c);
+  return once(path.join(work, "walls", `${key}.jpg`), async (tmp) => {
+    const lut = `${tmp}.cube`; await writeFile(lut, cube);
+    try { await run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...(c.kind === "photo" ? ["-i", stillPath(work, c.id)] : [...d.input, "-ss", x.start.toFixed(3), "-i", path.join(folder, c.file)]), "-frames:v", "1", "-vf",
+      `${d.filter},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h}:(iw-ow)*${x.focusX}:(ih-oh)*${x.focusY},setsar=1,scale=in_color_matrix=bt709:in_range=tv,format=gbrp10le,lut3d=${path.basename(lut)},scale=out_color_matrix=bt601:out_range=pc,format=yuvj444p`, "-q:v", "2", "-update", "1", "-f", "image2", tmp], { signal, cwd: path.dirname(lut) }); }
+    finally { await rm(lut, { force: true }); }
+  });
+}
+/** How large each picture on a wall is made: the first fills the screen at the end. */
+export const wallSize = ([w, h]: [number, number], first: boolean): [number, number] => { const k = first ? 1 : 0.42, even = (n: number) => Math.round((n * k) / 2) * 2; return [even(w), even(h)]; };
+
 /** The clip's loudness over time as a picture, for the timeline. */
 export const wave = async (folder: string, work: string, c: Clip) => {
   const src = await proxy(folder, work, c);
