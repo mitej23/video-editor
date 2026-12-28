@@ -1,5 +1,7 @@
 // Claude proposes; this file makes sure what gets built is always possible.
-import { SPOT, diving, loops } from "./dive.ts";
+import { DIVE, diving, loops, type Spot } from "./dive.ts";
+import { restOf, tidySettings } from "./settings.ts";
+import { CARD_LIMITS, WALL, type Change } from "./wall.ts";
 import { COLOURS, EFFECTS, ENTRANCES, EXITS, STICKERS, TRACKS, TEXTS, TRANSITIONS, VOICES, kindInfo } from "./catalogue.ts";
 import { NEUTRAL, clamp, tidyGrade, type Grade } from "./grade.ts";
 import { SOUNDS } from "./sounds.ts";
@@ -104,13 +106,27 @@ function tidyShot(raw: Partial<Shot>, clips: Map<string, Clip>): Shot | null {
   // Rounded so that tidying a shot twice changes nothing.
   const seconds = Math.min(frame(num(raw.seconds, MIN_SHOT, 120, 2)), Math.floor(((usable - start) / speed) * FPS + 1e-6) / FPS);
   if (seconds < MIN_SHOT - 0.02) return null;
-  const wall = tidyPieces(raw.wall, clips, 0.1).slice(0, 60);
+  const wall = tidyPieces(raw.wall, clips, 0.1).slice(0, 60), wallSet = tidySettings(WALL, raw.wallSet, seconds), wallOwn = tidyCards(raw.wallOwn, wall, seconds);
   const transition = one(TRANSITIONS, raw.transition, (raw as { dissolve?: boolean }).dissolve === true ? "dissolve" : "cut") as Shot["transition"], dives = transition === "dive";
   return {
     clip: clip.id, start, seconds, speed, focusX: num(raw.focusX, 0, 1, 0.5), focusY: num(raw.focusY, 0, 1, 0.5),
-    fit: raw.fit === "blur" ? "blur" : "fill", ...(wall.length > 1 && { wall }), ...(dives && { spot: { x: num(raw.spot?.x, 0, 1, SPOT.x), y: num(raw.spot?.y, 0, 1, SPOT.y), size: num(raw.spot?.size, 0.05, 0.5, SPOT.size) } }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
+    fit: raw.fit === "blur" ? "blur" : "fill", ...(wall.length > 1 && { wall, ...(wallSet && { wallSet }), ...(wallOwn && { wallOwn }) }), ...(dives && { spot: Object.fromEntries(Object.entries(DIVE).map(([k, f]) => [k, num(raw.spot?.[k as keyof Spot], f.min, f.max, restOf(f, seconds))])) as Spot }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
     sound: clip.audio && speed === 1 ? num(raw.sound, 0, 1, 0) : 0, transition, effect: one(EFFECTS, raw.effect, "none"), zoom: num(raw.zoom, 1, 4, 1), caption: text(raw.caption, 70),
   };
+}
+
+/** Changes made by hand to single cards of a wall. */
+function tidyCards(raw: unknown, pictures: Piece[], seconds: number): Record<string, Change> | undefined {
+  const out: Record<string, Change> = {};
+  for (const [id, x] of Object.entries((raw ?? {}) as Record<string, Change>)) {
+    if (!/^[1-9]\d?$/.test(id) || !x || typeof x !== "object") continue;
+    const c: Change = {}; if (x.off === true) c.off = true;
+    for (const k of Object.keys(CARD_LIMITS) as (keyof typeof CARD_LIMITS)[]) if (Number.isFinite(x[k])) c[k] = clamp(x[k]!, CARD_LIMITS[k][0], CARD_LIMITS[k][1]);
+    if (Number.isFinite(x.at)) c.at = clamp(x.at!, 0, seconds * 0.9);
+    if (pictures.some((p) => p.clip === x.clip)) c.clip = x.clip;
+    if (Object.keys(c).length) out[id] = c;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** The lowest track from the wanted one up where a layer has room, or below it when the ones above are full. */

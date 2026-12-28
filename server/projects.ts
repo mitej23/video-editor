@@ -168,6 +168,7 @@ type To = { film?: unknown; made?: unknown; photo?: unknown; other?: unknown };
 const looksOf = (p: Live, key: string) => (p.refs[key] ?? []).flatMap((x) => p.looks.find((c) => c.id === x) ?? []);
 /** Notes what something is modelled on. */
 export async function setRefs(p: Live, to: To, add: unknown, remove?: unknown) {
+  if (to.other === "ideas") return; // only kept with the trip, not yet for any video
   const key = p.plan?.videos.find((v) => v.id === to.film)?.id ?? (p.clips.some((c) => c.id === to.photo) ? `photo:${to.photo}` : to.other === "new" || to.other === "photos" || to.other === "plan" ? to.other : ""), m = to.made === undefined ? null : findMade(p, to.made), o = m && p.origins[m.file];
   if (!key && !o) throw new UserError("That version is no longer here.");
   if (add !== undefined && !p.looks.some((c) => c.id === add)) throw new UserError("That reference is no longer in the project.");
@@ -443,6 +444,8 @@ export function wallCopy(p: Live, raw: string) {
   return wallStill(p.folder, studio(p.slug), c, x, wallSize(pictureSize(v), o.first === true), toCube(o.plain ? NEUTRAL : ownGrade(p, p.plan?.videos.find((k) => k.id === o.film) ?? {}, c.id) ?? lookToGrade(v.look), c.id));
 }
 
+/** Claude is not told about cards changed by hand, so an edit that keeps a wall keeps them too. */
+const keepCards = (now: Video, was: Video): Video => { const old = was.shots.filter((s) => s.wallOwn); let n = 0; return old.length ? { ...now, shots: (now.shots ?? []).map((s) => { if (!s.wall) return s; const o = old.find((x) => x.clip === s.clip) ?? old[n++]; return o ? { ...s, wallOwn: o.wallOwn } : s; }) } : now; };
 const LIKE = "Rebuild this film to follow its references as closely as this footage allows: same structure, pace, frame shape, title treatment and sounds. Change length, shots, layers, texts and look freely.";
 /** Has Claude redo a film. With `draft` it stops at the edit, so it can be looked over first. Without words it follows the references. */
 export function change(p: Live, id: string, note: string, draft = false) {
@@ -456,7 +459,7 @@ export function change(p: Live, id: string, note: string, draft = false) {
     const seen: string[] = [];
     for (const c of refs) seen.push(await study(p.folder, studio(p.slug), c, signal));
     const wish = like ? LIKE : note.trim().slice(0, 1000), base = p.plan!.videos.find((x) => x.id === id) ?? v;
-    const raw = tidyVideo(await askRevise(p, base, wish, studio(p.slug), signal, seen), p.clips, p.songs, id), next = raw && withColours(p, like ? await goOver(p, raw, "", seen, signal) : queued(await prepare(p, raw, signal)), p.plan!.videos.find((x) => x.id === id) ?? base);
+    const raw = tidyVideo(keepCards(await askRevise(p, base, wish, studio(p.slug), signal, seen) as Video, base), p.clips, p.songs, id), next = raw && withColours(p, like ? await goOver(p, raw, "", seen, signal) : queued(await prepare(p, raw, signal)), p.plan!.videos.find((x) => x.id === id) ?? base);
     if (!next) throw new UserError("Claude's change could not be built. Try wording it differently.");
     p.prior[id] = { video: p.plan!.videos.find((x) => x.id === id) ?? base, n: (p.prior[id]?.n ?? 0) + 1 };
     p.plan!.videos = p.plan!.videos.map((x) => (x.id === id ? next : x));

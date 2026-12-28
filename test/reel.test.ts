@@ -95,3 +95,42 @@ test("matching the beat never changes how long a film is by more than a beat, an
   const cut = snapToBeat(shots("cut"), song, 0, clips); assert.ok(Math.abs(lengthOf(cut) - 26.4) <= 60 / song.bpm, `${lengthOf(cut)}`); assert.notDeepEqual(cut, shots("cut"));
   assert.deepEqual(snapToBeat(shots("dive"), song, 0, clips), shots("dive"));
 });
+test("a wall can be set as a whole, and changing one card by hand moves no other", async () => {
+  const { WALL, wall, cameraEase, camera, seen } = await import("../src/core/wall.ts"), { restOf } = await import("../src/core/settings.ts"), S = 7, R = 16 / 9, plain = wall(4, S, R);
+  assert.deepEqual(wall(4, S, R, { wallSet: Object.fromEntries(Object.entries(WALL).map(([k, f]) => [k, restOf(f, S)])) }), plain, "the usual settings change nothing");
+  for (const [k, f] of Object.entries(WALL)) for (const x of [f.min, f.max]) { const c = wall(4, S, R, { wallSet: { [k]: x } }); assert.ok(c.length > 2 && c.every((o) => [o.x, o.y, o.z, o.w, o.turn, ...o.shows.map((s) => s.at)].every(Number.isFinite)), `${k} ${x}`); }
+  for (const k of [0.5, 0.95]) { const ease = eval(cameraEase(k)) as (x: number) => number; assert.ok(Math.abs(seen(wall(4, S, R, { wallSet: { rush: k } })[0], 1, k)!.w - 1) < 1e-6); assert.ok(Math.abs(camera(0, k) + (camera(1, k) - camera(0, k)) * ease(0.6) - camera(0.6, k)) < 1e-9); }
+  const v = film({ shots: [{ clip: "a", seconds: 4, wall: ["a", "b", "c"].map((x) => piece(x)), wallSet: { dark: 5, cards: 20.4, nonsense: 1, size: 1 }, wallOwn: { 5: { x: 0.2, w: 9, clip: "c" }, 6: { off: true }, 7: { clip: "nobody" }, x: { x: 1 } } }] }), s = v.shots[0];
+  assert.deepEqual(s.wallSet, { cards: 20, dark: 1 }); assert.deepEqual(s.wallOwn, { 5: { x: 0.2, w: 0.6, clip: "c" }, 6: { off: true } });
+  const before = wall(3, 4, R, { wall: s.wall, wallSet: s.wallSet }), after = wall(3, 4, R, s), five = after.find((c) => c.id === 5)!;
+  assert.deepEqual(after.filter((c) => c.id !== 5), before.filter((c) => c.id !== 5 && c.id !== 6)); assert.deepEqual(five.shows, [{ i: 2, at: five.look.at }]);
+  const on = seen(five, five.look.at / 4)!; assert.ok(Math.abs(on.x + 0.5 - 0.2) < 1e-9 && Math.abs(on.w - 0.6) < 1e-9, "it pops up where it was put");
+  assert.deepEqual(film(v).shots, v.shots); assert.ok(compose(v, [null]).includes("rgba(4,5,6,1)"));
+});
+test("any film can be kept as an effect without its pictures, and comes back the same with them", async () => {
+  const { choosePictures, takeRecipe, tidyRecipe, useRecipe } = await import("../src/core/recipes.ts");
+  const v = film({ aspect: "16:9", untitled: true, shots: [{ clip: "a", start: 0.4, seconds: 2, wall: [piece("b", 1), piece("c"), piece("d")], wallOwn: { 3: { clip: "d" } }, wallSet: { size: 1.3 } }, { seconds: 1, run: [piece("a"), piece("b", 2)], each: 1 / 6 }, { clip: "c", start: 1, seconds: 2, speed: 0.5, transition: "dive", spot: { x: 0.2, y: 0.3, size: 0.2 }, effect: "grain" }],
+    layers: [{ clip: "a", start: 1.1, at: 0.7, seconds: 1.3, x: 0.3, w: 0.4, h: 0.4, enter: "flash", leave: "squeeze", person: true }], texts: [{ words: "Hello", kind: "plain", start: 2.6333333333, seconds: 1.7, x: 0.5, y: 0.5 }], sounds: [{ kind: "pop", at: 3.1, seconds: 0.2, volume: 0.5 }], stickers: [{ kind: "cutout", clip: "d", start: 1, at: 1, seconds: 2, x: 0.5, y: 0.5, size: 0.3 }, { kind: "heart", at: 3, seconds: 1, x: 0.2, y: 0.2, size: 0.2 }] });
+  const { recipe, pictures } = takeRecipe(v, 0, 3, "All of it"), kept = tidyRecipe(JSON.parse(JSON.stringify(recipe)), "1")!, ids = JSON.stringify([kept.shots, kept.layers, kept.stickers, kept.holes]);
+  assert.ok(!/"clip":"[^#]/.test(ids), "no clip of the trip is in it"); const quiet = v.shots.map(() => null);
+  assert.equal(compose({ ...v, ...useRecipe(kept, pictures, clips)! } as Video, quiet), compose(v, quiet));
+  const two = takeRecipe(v, 1, 2, "End"); assert.equal(two.recipe.shots.length, 2); assert.equal(two.recipe.texts.length, 1); assert.equal(two.recipe.layers.length, 0); assert.ok(Math.abs(two.recipe.sounds[0].at - 1.1) < 1e-9);
+  const others = ["e", "f", "g", "h", "i"].map((x) => clip(x, { seconds: 9 })), notes = { h: { people: "One woman", moments: [], quality: 3 } } as never, chosen = choosePictures(kept, others, notes), moved = useRecipe(kept, chosen, others)!;
+  assert.ok(Math.abs(lengthOf(moved.shots) - lengthOf(v.shots)) < 1e-6); assert.equal(moved.layers[0].clip, "h", "a cut-out person asks for a clip with somebody in it"); assert.equal(moved.shots[0].clip, "h", "and the shot under it is the same clip");
+  assert.equal(useRecipe(kept, [], []), null); assert.equal(tidyRecipe({ ...kept, shots: v.shots }, "1"), null, "a film with real clips is refused");
+});
+
+test("the library: every recipe can be read, filled and shown, and holds nobody's pictures", async () => {
+  const { LIBRARY } = await import("../src/core/library.ts"), { choosePictures, useRecipe, tidyRecipe, wordsOf, withWords, asFilm, named, JOBS } = await import("../src/core/recipes.ts");
+  const clips = Array.from({ length: 30 }, (_, i) => ({ id: `lib${i}`, file: `${i}.mov`, kind: "video", seconds: 12, width: 1080, height: 1920 })) as unknown as Clip[];
+  assert.equal(new Set(LIBRARY.map((r) => r.id)).size, LIBRARY.length);
+  for (const job of Object.keys(JOBS)) assert.ok(LIBRARY.some((r) => r.job === job), job);
+  for (const r of LIBRARY) {
+    assert.ok(r.use && r.show > 0 && r.show < r.seconds, r.id); assert.deepEqual(tidyRecipe(r, r.id), r, `${r.id} stays as it is`);
+    assert.doesNotMatch(JSON.stringify(r), /"clip":"(?!#\d+")/, `${r.id} names a clip`);
+    const parts = useRecipe(r, choosePictures(r, clips, {}), clips); assert.ok(parts, r.id); assert.equal(parts.shots.length, r.shots.length); assert.equal(parts.texts.length, r.texts.length, r.id); assert.doesNotMatch(JSON.stringify(parts), /"#\d/);
+    assert.ok(Math.abs(lengthOf(asFilm(r, parts).shots) - r.seconds) < 0.05, `${r.id} keeps its length`);
+    assert.doesNotMatch(JSON.stringify(named(r, "Lisbon")), /\{trip\}/i);
+    const first = wordsOf(r)[0]; if (first) assert.equal(wordsOf(withWords(r, { [first.key]: "Lisbon" }))[0].value, "Lisbon");
+  }
+});

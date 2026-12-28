@@ -1,5 +1,7 @@
 import type { Spot } from "./dive.ts";
 import type { COLOURS, Effect, Entrance, Exit, StickerKind, TextKind, Transition, Voice } from "./catalogue.ts";
+import type { Settings } from "./settings.ts";
+import type { Change } from "./wall.ts";
 import type { Grade } from "./grade.ts";
 import type { SoundKind } from "./sounds.ts";
 
@@ -24,6 +26,7 @@ export type Shot = {
   caption: string;
   spot?: Spot; // only for a dive: where this shot sits inside the one before
   wall?: Piece[]; // pictures floating over this shot, which goes dark; at the end the film flies into the first one
+  wallSet?: Settings; wallOwn?: Record<string, Change>; // how the wall is set, where it differs from the usual, and what was changed by hand on single cards, by card
   run?: Piece[]; each?: number; // a flash sequence: these pictures in turn, each on screen for this long, filling the shot and starting over if they run out
 };
 /** A clip on top of the main row. at is in film time; x and y are its centre and w and h its size, as parts of the frame. Higher tracks sit in front. */

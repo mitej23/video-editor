@@ -17,6 +17,6 @@ export function Ask({ p, title, hint, follow, note, draft, to, ids, about, disab
     <Textarea id={id} rows={3} maxLength={1000} value={wish} placeholder={hint} onChange={(e) => setWish(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); } }} />
     <Act variant="secondary" disabled={!!p.work || disabled || !ready} onClick={go} tip="Sends what you wrote and your references" keys="⌘↵"><Sparkle aria-hidden />{!wish.trim() && ids.length > 0 ? follow : "Ask Claude"}</Act>
     <p className="dim small">{note}</p>
-    <h3>References</h3><References p={p} ids={ids} to={to} version={about} send={send} />
+    <h3>Make it like a reel</h3><References p={p} ids={ids} to={to} version={about} send={send} />
   </section>;
 }

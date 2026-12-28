@@ -32,8 +32,8 @@ function usePiece(d: ReturnType<typeof drawSticker>, shown: boolean, local: numb
   return host;
 }
 
-export function StickerOver({ s, slug, v, head, on, onPick, onGrab, onPlace, onTurn }: { onTurn: (tilt: number) => void; s: StickerRow; slug: string; v: Video; head: Playhead; on: boolean; onPick: () => void; onGrab: () => void; onPlace: (x: number, y: number) => void }) {
-  const local = useTime(head) - s.at, shown = local >= 0 && local < s.seconds, host = usePiece(useMemo(() => drawSticker(s, `st${s.key}`, v, picture(slug, s)), [s, v.aspect, slug]), shown, local);
+export function StickerOver({ s, slug, v, head, on, still, onPick, onGrab, onPlace, onTurn }: { onTurn: (tilt: number) => void; still?: string; s: StickerRow; slug: string; v: Video; head: Playhead; on: boolean; onPick: () => void; onGrab: () => void; onPlace: (x: number, y: number) => void }) {
+  const local = useTime(head) - s.at, shown = local >= 0 && local < s.seconds, host = usePiece(useMemo(() => drawSticker(s, `st${s.key}`, v, still ?? picture(slug, s)), [s, v.aspect, slug, still]), shown, local);
   const drag = useRef<{ dx: number; dy: number; moved: boolean } | null>(null);
   const place = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as const; };
   if (!shown) return null;

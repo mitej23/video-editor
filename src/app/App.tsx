@@ -1,4 +1,4 @@
-import { ArrowLeft, Binoculars, CaretRight, FilmSlate, FolderOpen, ImageSquare, MusicNote, Palette, Plus, SidebarSimple, Stop, X } from "@phosphor-icons/react";
+import { ArrowLeft, Binoculars, CaretRight, FilmSlate, FolderOpen, ImageSquare, MusicNote, Palette, Plus, SidebarSimple, SquaresFour, Stop, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { View } from "../../server/projects.ts";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -14,6 +14,7 @@ import { Home } from "./Home.tsx";
 import { useDownloads } from "./Download.tsx";
 import { Plan } from "./Plan.tsx";
 import { Photos } from "./Photos.tsx";
+import { Ideas } from "./Ideas.tsx";
 import { Footage, NewVideo, Videos } from "./Videos.tsx";
 import { notePlace, placesOf, useScroll, type Section } from "./places.ts";
 import { Editor, type AddClip } from "./Editor.tsx";
@@ -25,7 +26,7 @@ import type { Summary } from "../core/types.ts";
 const MEDIA = "video/*,image/*,audio/*,.heic,.mkv";
 const Trouble = ({ text, onClose }: { text: string; onClose?: () => void }) => <Alert variant="destructive"><AlertDescription>{text}</AlertDescription>{onClose && <AlertAction><Act label="Dismiss" size="icon-xs" onClick={onClose}><X /></Act></AlertAction>}</Alert>;
 
-const TABS = ["plan", "videos", "new", "edit", "photos", "photo", "clip", "watch", "colour", "finished"] as const; // the last two are where older links go
+const TABS = ["plan", "ideas", "videos", "new", "edit", "photos", "photo", "clip", "watch", "colour", "finished"] as const; // the last two are where older links go
 type Tab = (typeof TABS)[number];
 
 export function App() {
@@ -76,9 +77,9 @@ function ProjectPage({ slug, tab, clipId }: { slug: string; tab: Tab; clipId: st
 
   const film = tab === "edit" ? p?.plan?.videos.find((v) => v.id === clipId) : undefined, clip = p?.clips.find((c) => c.id === clipId) ?? null;
   const shown = tab === "watch" ? p?.finished.find((m) => m.id === clipId) : undefined;
-  const section: Section = tab === "plan" ? "plan" : tab === "photos" || tab === "photo" || (tab === "watch" && shown?.kind === "photo") ? "photos" : "videos", route = `#/${slug}${tab === "videos" ? "" : `/${tab}`}${clipId ? `/${clipId}` : ""}`;
+  const section: Section = tab === "plan" || tab === "ideas" ? tab : tab === "photos" || tab === "photo" || (tab === "watch" && shown?.kind === "photo") ? "photos" : "videos", route = `#/${slug}${tab === "videos" ? "" : `/${tab}`}${clipId ? `/${clipId}` : ""}`;
   const page = useScroll<HTMLElement>(`${p ? route : ""}`), shelf = useScroll<HTMLElement>(`${p && aside ? slug : ""} footage`);
-  const title = film?.title ?? (shown && shown.name) ?? (clip && nameOf(clip.file)) ?? { plan: "Plan", videos: "Videos", new: "New video", photos: "Photos" }[tab as string] ?? "";
+  const title = film?.title ?? (shown && shown.name) ?? (clip && nameOf(clip.file)) ?? { plan: "Plan", ideas: "Ideas", videos: "Videos", new: "New video", photos: "Photos" }[tab as string] ?? "";
   useEffect(() => {
     if (!p) return;
     if (tab === "colour") { location.replace(`#/${slug}${clip ? `/${clip.kind === "photo" ? "photo" : "clip"}/${clip.id}` : ""}`); return; }
@@ -92,7 +93,7 @@ function ProjectPage({ slug, tab, clipId }: { slug: string; tab: Tab; clipId: st
   if (!p) return <div className="home"><Act asChild className="-ml-2.5 mb-4"><a href="#/"><ArrowLeft aria-hidden />All projects</a></Act><p className={error ? "error" : "dim"} role="status">{error || "Opening…"}</p></div>;
   const photos = p.clips.filter((c) => c.kind === "photo"), days = p.clips.flatMap((c) => c.taken ?? []).sort();
   const minutes = p.clips.reduce((n, c) => n + c.seconds, 0);
-  const at = placesOf(slug).at, wide = tab === "watch" || tab === "photos" || tab === "plan";
+  const at = placesOf(slug).at, wide = tab === "ideas" || tab === "watch" || tab === "photos" || tab === "plan";
   /** The open section's own link goes to its first page. The others go back to where they were left. */
   const link = (s: Section) => (s !== section && at[s]) || `#/${slug}${s === "videos" ? "" : `/${s}`}`;
   const listed = tab === "photo" ? photos : p.clips;
@@ -103,7 +104,7 @@ function ProjectPage({ slug, tab, clipId }: { slug: string; tab: Tab; clipId: st
         {!wide && !aside && <Act variant="secondary" tip={tab === "photo" ? "Show your photos" : "Show the footage"} keys="⌘B" onClick={() => setAside(true)}><SidebarSimple aria-hidden />{tab === "photo" ? "Photos" : "Footage"}</Act>}
         <h1>{p.name}</h1>
         <nav aria-label="Sections">
-          {([["plan", "Plan", <Binoculars aria-hidden />, 0], ["videos", "Videos", <FilmSlate aria-hidden />, p.plan?.videos.length ?? 0], ["photos", "Photos", <ImageSquare aria-hidden />, photos.length]] as const).map(([id, label, icon, n]) =>
+          {([["plan", "Plan", <Binoculars aria-hidden />, 0], ["ideas", "Ideas", <SquaresFour aria-hidden />, 0], ["videos", "Videos", <FilmSlate aria-hidden />, p.plan?.videos.length ?? 0], ["photos", "Photos", <ImageSquare aria-hidden />, photos.length]] as const).map(([id, label, icon, n]) =>
             <a key={id} href={link(id)} aria-current={section === id ? "page" : undefined}>{icon}{label}{n > 0 && <Badge variant="secondary" className="tabular-nums">{n}</Badge>}</a>)}
         </nav>
         <span className="dim">{[dates(days[0] ?? null, days.at(-1) ?? null), p.clips.length > photos.length ? plural(p.clips.length - photos.length, "clip") : "", minutes ? `${clock(minutes)} of footage` : ""].filter(Boolean).join(" · ")}</span>
@@ -114,7 +115,7 @@ function ProjectPage({ slug, tab, clipId }: { slug: string; tab: Tab; clipId: st
         {(error || p.error) && <Trouble text={error || p.error!} onClose={error ? () => setError("") : undefined} />}
         {p.work && <Progress p={p} onStop={() => send("/stop")} />}
         {p.saved && !p.work && tab === "photos" && <Saved onShow={() => send("/reveal", { finished: true })} />}
-        {tab === "plan" ? <Plan p={p} at={clipId} send={send} waiting={!!upload} /> : tab === "photos" ? <Photos p={p} send={send} onAdd={add} adding={!!upload} /> : <Watch p={p} id={clipId} send={send} />}
+        {tab === "ideas" ? <Ideas p={p} id={clipId} send={send} onError={setError} /> : tab === "plan" ? <Plan p={p} at={clipId} send={send} waiting={!!upload} /> : tab === "photos" ? <Photos p={p} send={send} onAdd={add} adding={!!upload} /> : <Watch p={p} id={clipId} send={send} />}
       </main> : <>
       {aside && <aside ref={shelf}>
         <div className="row"><h2>{tab === "photo" ? "Photos" : "Footage"}</h2>

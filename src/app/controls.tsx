@@ -2,7 +2,8 @@ import type { PointerEvent } from "react";
 import { Slider as Bar } from "@/components/ui/slider";
 import type { Zone } from "../core/grade.ts";
 import { tintName } from "../core/explain.ts";
-import { Tip } from "./kit.tsx";
+import { Act, Tip } from "./kit.tsx";
+import { restOf, showing, valueOf, type Fields, type Settings } from "../core/settings.ts";
 
 type SliderProps = { label: string; hint: string; value: number; min: number; max: number; rest?: number; show?: string; track?: string; step?: number; onStart: () => void; onChange: (v: number) => void };
 
@@ -16,6 +17,15 @@ export function Slider({ label, hint, value, min, max, rest, show, track, step =
         onPointerDown={onStart} onKeyDown={(e) => { if (/^(Arrow|Page|Home|End)/.test(e.key) && !e.repeat) onStart(); }} onDoubleClick={() => { if (rest !== undefined) onChange(rest); }} onValueChange={onChange} />
     </div>
   );
+}
+
+/** Every setting of an effect, straight from its list. A new setting appears here by itself. Double-click a slider to go back to the usual. */
+export function SettingList({ all, set, seconds, onGrab, onChange }: { all: Fields; set: Settings | undefined; seconds: number; onGrab: () => void; onChange: (x: Settings | undefined) => void }) {
+  const put = (k: string, x: number) => { const { [k]: _was, ...rest } = set ?? {}, next = Math.abs(x - restOf(all[k], seconds)) < 1e-6 ? rest : { ...rest, [k]: x }; onChange(Object.keys(next).length ? next : undefined); };
+  const fields = Object.entries(all);
+  return <>{fields.filter(([, f]) => !f.press).map(([k, f]) => { const x = valueOf(all, set, k, seconds); return <Slider key={k} label={f.name} hint={f.hint} min={f.min} max={f.max} step={f.step} rest={restOf(f, seconds)} value={x} show={showing(f, x)} onStart={onGrab} onChange={(y) => put(k, y)} />; })}
+    <div className="acts">{fields.filter(([, f]) => f.press).map(([k, f]) => <Act key={k} tip={f.hint} onClick={() => { onGrab(); const x = valueOf(all, set, k, seconds); put(k, x >= f.max ? f.min : x + 1); }}>{f.name}</Act>)}
+      <Act disabled={!set} tip="Back to how the effect usually is" onClick={() => { onGrab(); onChange(undefined); }}>Reset settings</Act></div></>;
 }
 
 const REACH = 0.08;

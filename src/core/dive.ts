@@ -1,9 +1,16 @@
 // A dive: the next picture sits small inside this one, and the film zooms into it without stopping. The preview and the film both place pictures from here.
+import type { Fields } from "./settings.ts";
 import type { Shot } from "./types.ts";
 
 /** Where a picture sits inside the one before: its centre and its width, as parts of the frame. */
 export type Spot = { x: number; y: number; size: number };
 export const SPOT: Spot = { x: 0.76, y: 0.24, size: 0.13 };
+/** What can be set for it. */
+export const DIVE: Fields = {
+  x: { name: "Small picture across", hint: "Where this picture waits inside the one before it, from left to right", min: 0, max: 1, rest: SPOT.x, unit: "percent" },
+  y: { name: "Small picture down", hint: "Where this picture waits inside the one before it, from top to bottom", min: 0, max: 1, rest: SPOT.y, unit: "percent" },
+  size: { name: "Small picture size", hint: "How large it is while it waits. Smaller means a faster zoom", min: 0.05, max: 0.5, rest: SPOT.size, unit: "percent" },
+};
 type Run = Pick<Shot, "transition" | "spot">[];
 
 /** A film whose first shot is also a dive ends by diving back into it, so it can play round and round. */

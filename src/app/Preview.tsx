@@ -1,7 +1,7 @@
 import { STICKER_CSS } from "../core/stickers.ts";
 import { SAY_CSS } from "../core/voices.ts";
 import { SayOver, StickerOver, type StickerRow } from "./StickerTools.tsx";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { View } from "../../server/projects.ts";
 import { cards, titleSize, typeOf } from "../core/compose.ts";
 import { OVERLAY_CSS, arriving, pose } from "../core/overlay.ts";
@@ -11,7 +11,7 @@ import { NEUTRAL } from "../core/grade.ts";
 import { type ClipGrade, SIZES, type Clip, type Layer, type Shot, type Video } from "../core/types.ts";
 import { useGradeCanvas } from "./GradeCanvas.tsx";
 import { needs, wallOf, urlOf } from "./sources.ts";
-import { WALL_CSS, camera, drawWall } from "../core/wall.ts";
+import { CARD_LIMITS, WALL_CSS, camera, drawWall, kneeOf, pull, seen, wall, type Card, type Change } from "../core/wall.ts";
 import type { Effects } from "./SoundTools.tsx";
 import { Overlay, type TextRow } from "./TextTools.tsx";
 
@@ -37,7 +37,18 @@ function Flashes({ p, need, ready, slot, first }: { p: View; need: string; ready
   return <>{src ? <video ref={(e) => { slot.video = e; return () => { slot.video = null; }; }} className="shown" src={urlOf(p.slug, src)} playsInline preload="auto" muted /> : <img className="source shown" src={`/files/${p.slug}/thumb/${first}`} alt="" />}
     {!ready && <span className="preparing">Preparing the flashes</span>}</>;
 }
-const Wall = memo(function Wall({ html }: { html: string }) { return <div className="wallbox" dangerouslySetInnerHTML={{ __html: html }} />; });
+/** Makes one piece of the page the same as another, touching only what differs, so pictures already on screen do not blink. */
+function match(a: Element, b: Element) {
+  if (a.tagName !== b.tagName) return a.replaceWith(b);
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  const next = [...b.children]; while (a.children.length > next.length) a.lastElementChild!.remove();
+  next.forEach((k, i) => { if (a.children[i]) match(a.children[i], k); else a.append(k); });
+}
+export const Wall = memo(function Wall({ html }: { html: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const next = document.createElement("template"); next.innerHTML = html; const b = next.content.firstElementChild!, a = box.current!.firstElementChild; if (a) match(a, b); else box.current!.append(b); }, [html]);
+  return <div className="wallbox" ref={box} />;
+});
 /** One graded clip inside a box. Shows a still until its light copy is ready. */
 const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, ratio, from, which }: { from?: { current: Shared | null }; which: number; p: View; own?: ClipGrade; look: Video["look"]; shot: Framed; clip: Clip; ready: boolean; slot: Slot; ratio: number }) {
   const key = JSON.stringify(from ? NEUTRAL : own?.grade ?? p.tripLook ?? lookToGrade(look));
@@ -73,7 +84,7 @@ const Picture = memo(function Picture({ p, own, look, shot, clip, ready, slot, r
   </>;
 });
 
-const place = (l: Layer): CSSProperties => ({ left: `${(l.x - l.w / 2) * 100}%`, top: `${(l.y - l.h / 2) * 100}%`, width: `${l.w * 100}%`, height: `${l.h * 100}%` });
+export const place = (l: Layer): CSSProperties => ({ left: `${(l.x - l.w / 2) * 100}%`, top: `${(l.y - l.h / 2) * 100}%`, width: `${l.w * 100}%`, height: `${l.h * 100}%` });
 function LayerBox({ p, v, l, clip, ready, slots, from }: { from?: { current: Shared | null }; p: View; v: Video; l: LayerRow; clip: Clip; ready: Set<string>; slots: Map<number, Slot> }) {
   const slot = useRef<Slot>({ box: null, video: null, ok: false }).current, [w, h] = pictureSize(v), need = needs(p, v, l, !!from);
   useEffect(() => { slots.set(l.key, slot); return () => { slots.delete(l.key); }; }, [l.key, slots, slot]);
@@ -85,7 +96,7 @@ export type Hands = {
   texts: TextRow[]; text: number; onText: (t: TextRow) => void; onPlaceText: (key: number, x: number, y: number) => void; onTurnText: (key: number, tilt: number) => void; onTurnSticker: (key: number, tilt: number) => void;
   layers: LayerRow[]; layer: number; onLayer: (l: LayerRow) => void; onChangeLayer: (key: number, patch: Partial<Layer>) => void;
   stickers: StickerRow[]; sticker: number; onSticker: (s: StickerRow) => void; onPlaceSticker: (key: number, x: number, y: number) => void;
-  shot: number; onShot: (i: number) => void; onChangeShot: (i: number, patch: Partial<Shot>) => void; onGrab: () => void;
+  shot: number; onShot: (i: number) => void; onChangeShot: (i: number, patch: Partial<Shot>) => void; card: number; onCard: (id: number) => void; onChangeCard: (id: number, patch: Change) => void; onGrab: () => void;
 };
 /** Plays the edit live from light copies: cuts, layers, transitions, framing, colour, sound and text. */
 export function Preview({ p, v, head, ready, hands, muted, effects, share, from, children, stage }: { share?: { current: Shared | null }; from?: { current: Shared | null }; children?: ReactNode; stage?: RefObject<HTMLDivElement | null>; p: View; v: Video; head: Playhead; ready: Set<string>; hands: Hands; muted: boolean; effects: Effects }) {
@@ -138,7 +149,7 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
         if (!o) box.style.opacity = !inside ? "0" : String(come.opacity ?? 1);
         if (!o) box.style.clipPath = come.clipPath ?? ""; if (!o) box.style.filter = come.filter ?? ""; if (!o) box.style.translate = come.xPercent ? `${come.xPercent}% 0` : "";
         const part = at / s.seconds;
-        const cards = s.wall && box.querySelector<HTMLElement>(".wall"); if (cards) { cards.style.setProperty("--t", at.toFixed(4)); cards.style.setProperty("--cam", String(camera(part))); }
+        const cards = s.wall && box.querySelector<HTMLElement>(".wall"); if (cards) { cards.style.setProperty("--t", at.toFixed(4)); cards.style.setProperty("--cam", String(camera(part, kneeOf(s)))); }
         box.querySelector<HTMLElement>(".fx")?.style.setProperty("--k", part.toFixed(4));
         if (!o) box.style.transform = s.move === "push" ? `scale(${1 + 0.06 * part})` : s.move === "pull" ? `scale(${1.06 - 0.06 * part})` : "";
         // A clip still being prepared shows its still, and the film plays on.
@@ -175,7 +186,7 @@ export function Preview({ p, v, head, ready, hands, muted, effects, share, from,
     <div className="pic" style={{ top: `${(50 * (h - ph)) / h}%`, height: `${(100 * ph) / h}%` }}>
     {[0, 1, 2, 3].map((k) => { const s = v.shots[held[k]], c = s && clips.get(s.clip); return c && <div key={k} className="layer" ref={(e) => { slots[k].box = e; }}>
       {s.run ? <Flashes key={`run${held[k]}`} p={p} need={needs(p, v, s, !!from)} ready={ready.has(needs(p, v, s, !!from))} slot={slots[k]} first={c.id} /> : <Picture from={from} which={-k - 1} p={p} own={v.grades?.[c.id]} look={v.look} shot={s} clip={c} ready={ready.has(c.id)} slot={slots[k]} ratio={pw / ph} />}
-      {s.wall && <Wall html={drawWall(wallOf(p, v, s, !!from).map((x) => x.replaceAll("&", "&amp;")), s.seconds, [pw, ph])} />}
+      {s.wall && <Wall html={drawWall(wallOf(p, v, s, !!from).map((x) => x.replaceAll("&", "&amp;")), s.seconds, [pw, ph], s)} />}
       {s.effect !== "none" && <div className={`fx fx-${s.effect}`} style={{ "--n": Math.round(s.seconds * 30) } as CSSProperties} />}
       {s.caption && diving(v.shots, held[k]) && <p className="tag">{s.caption}</p>}</div>; })}
     {layers.map((l) => { const c = clips.get(l.clip); return c && soon.has(l.key) && <LayerBox from={from} key={l.key} p={p} v={v} l={l} clip={c} ready={ready} slots={over} />; })}
@@ -216,9 +227,20 @@ function Grips({ v, head, clips, hands }: { v: Video; head: Playhead; clips: Map
     hands.onChangeShot(cur, { focusX: slide(s.focusX, f.w, dx), focusY: slide(s.focusY, f.h, dy) });
   }, 0.5, 0.5);
   const near = (x: number, spots: number[]) => spots.find((s) => Math.abs(s - x) < 0.015) ?? x;
+  // The cards of a selected wall can be handled one by one. Nearer ones lie on top.
+  const open = !!shot.wall && hands.shot === cur && !hands.text && !hands.layer && !hands.sticker, cardsOf = useMemo(() => (open ? wall(shot.wall!.length, shot.seconds, w / h, shot) : []), [open, shot, w, h]), within = t - layout(v.shots)[cur].start, part = Math.min(1, within / shot.seconds), knee = kneeOf(shot);
+  const onScreen = playing ? [] : cardsOf.flatMap((c) => { const o = c.look.at <= within ? seen(c, part, knee) : null; return o && o.w < 1.2 ? [{ c, o }] : []; }).sort((a, b) => b.o.d - a.o.d);
   return <div className="grips" ref={root} data-playing={playing}>
-    <div className="grip" data-on={!hands.text && !hands.layer && hands.shot === cur} title="Drag to choose which part shows. Pull a corner to zoom." onPointerDown={start(shot, false, () => hands.onShot(cur))} onPointerMove={reframe} {...end}>
+    <div className="grip" data-on={!hands.text && !hands.layer && hands.card < 0 && hands.shot === cur} title="Drag to choose which part shows. Pull a corner to zoom." onPointerDown={start(shot, false, () => hands.onShot(cur))} onPointerMove={reframe} {...end}>
       {CORNERS.map(([x, y]) => <b key={`${x}${y}`} style={{ left: x ? undefined : 0, right: x ? 0 : undefined, top: y ? undefined : 0, bottom: y ? 0 : undefined, cursor: x === y ? "nwse-resize" : "nesw-resize" }} onPointerDown={start(shot, true, () => hands.onShot(cur))} onPointerMove={reframe} {...end} />)}</div>
+    {onScreen.map(({ c, o }) => {
+      const cx = o.x + 0.5, cy = (o.y * w) / h + 0.5, from = c.look as never, move = go(({ from, dx, dy, grow, corner }) => {
+        const l = from as unknown as Card["look"], k = pull(c, part, shot.seconds, knee); if (!c.id) return;
+        hands.onChangeCard(c.id, corner ? { w: limit(l.w * grow, ...CARD_LIMITS.w) } : { x: limit(l.x + dx * k, 0, 1), y: limit(l.y + dy * k, 0, 1) });
+      }, cx, cy), pick = () => hands.onCard(c.id);
+      return <div key={`card${c.id}`} className="grip card" data-on={hands.card === c.id} style={{ left: `${cx * 100}%`, top: `${cy * 100}%`, width: `${o.w * 100}%`, height: `${o.w * 100}%`, translate: "-50% -50%" }} title={c.id ? "Drag to move this card. Pull a corner to resize." : "The film flies into this card"} onPointerDown={start(from, false, pick)} onPointerMove={move} {...end}>
+        {!!c.id && CORNERS.map(([x, y]) => <b key={`${x}${y}`} style={{ left: x ? undefined : 0, right: x ? 0 : undefined, top: y ? undefined : 0, bottom: y ? 0 : undefined, "--out-x": x ? "50%" : "-50%", "--out-y": y ? "50%" : "-50%", cursor: x === y ? "nwse-resize" : "nesw-resize" } as CSSProperties} onPointerDown={start(from, true, pick)} onPointerMove={move} {...end} />)}</div>;
+    })}
     {hands.layers.filter((l) => t >= l.at && t < l.at + l.seconds).toSorted((a, b) => a.track - b.track).map((l) => {
       const move = go(({ from, dx, dy, grow, corner }) => {
         const o = from as Layer;

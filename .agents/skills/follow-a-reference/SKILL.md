@@ -42,5 +42,6 @@ When pictures sit inside pictures and the film zooms without ever stopping (each
 When many small pictures float over a dark, still scene and the film then rushes into one of them:
 - One calm, nearly still shot of 5 to 8 s with a wall of 25 to 45 pictures. Its first picture is the one the film flies into: simple and striking, and in keeping with the reference's own.
 - Cut straight to a flash sequence, each 0.1 to 0.13, for about 5 s, then one quiet strong picture for 1 s to end on. Land the rush exactly on the loudest moment of the sound.
+- Match how the reference's wall behaves with wallSet: how many cards, how fast they pop up, how dark it is behind, and when it flies in. Leave out what the usual already does.
 - Vary the wall and the flashes: the same sign, stage or view more than twice is noticed.
 Colour: match the depth of the reference. A dark teal reel needs about exposure -0.15, contrast 0.25, saturation 1 and goldTeal 0.5; half of that looks washed out beside it.

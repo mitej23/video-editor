@@ -1,5 +1,6 @@
 import config from "../vite.config.ts";
 import { keptEdits } from "./backup.ts";
+import { dropEffect, keepEffect, myEffects } from "./effects.ts";
 import { cutout } from "./person.ts";
 import { stuck } from "./sticker.ts";
 import { speak, soundOf } from "./voice.ts";
@@ -26,6 +27,9 @@ app.use("/api", (req, res, next) => { if (req.method === "GET" || req.get("x-tri
 
 app.get("/api/projects", async (_q, res) => { res.json(await list()); });
 app.post("/api/projects", json, async (req, res) => { res.json({ slug: await create(String(req.body?.name ?? "")) }); });
+app.get("/api/effects", async (_q, res) => { res.json(await myEffects()); });
+app.post("/api/effects", json, async (req, res) => { res.json(await keepEffect(req.body)); });
+app.post("/api/effects/:id/remove", json, async (req, res) => { res.json(await dropEffect(req.params.id as string)); });
 app.get("/api/lost", async (_q, res) => { res.json(await lostTrips()); });
 app.post("/api/lost/:slug", json, async (req, res) => { await restore(req.params.slug, null); res.json({ ok: true }); });
 app.get("/api/projects/:slug/backups", async (req, res) => { res.json(await keptEdits((await open(req.params.slug)).slug)); });

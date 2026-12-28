@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUUpLeft, CopySimple, DotsThree, DownloadSimple, FilmSlate, FolderOpen, Plus, Scissors, Sparkle, SquareSplitHorizontal, Trash } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowUUpLeft, CopySimple, DotsThree, DownloadSimple, FilmSlate, FolderOpen, Plus, Scissors, Sparkle, SquaresFour, SquareSplitHorizontal, Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { View } from "../../server/projects.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -79,9 +79,10 @@ export function NewVideo({ p, planned, send, waiting }: { p: View; planned: bool
     <label htmlFor="wish">What should this video be?</label>
     <Textarea id="wish" rows={4} maxLength={1000} value={wish} onChange={(e) => setWish(e.target.value)} placeholder="A 20 second reel of just the boats and beaches, calm, with a title at the start" />
     <div className="grid gap-1.5"><span className="dim small">Shape</span><Choice className="w-fit [&>*]:flex-none" label="Shape" value={shape} options={[["any", "Claude decides"], ...(Object.entries(SHAPES) as [Aspect, string][])]} onChange={setShape} /></div>
-    <div><h3>References</h3><References p={p} ids={ids} to={{ other: "new" }} version="this video" send={send} /></div>
-    <div className="row wrap"><Act variant="default" size="lg" disabled={off} onClick={() => start(false)}><Sparkle aria-hidden />{planned && !wish.trim() ? "Make it from the plan" : !wish.trim() && ids.length ? "Make it like the reference" : wish.trim() ? "Edit it for me" : "Surprise me"}</Act><Act size="lg" variant="secondary" disabled={off} onClick={() => start(true)}><Scissors aria-hidden />Start by hand</Act></div>
+    <div><h3>Make it like a reel</h3><References p={p} ids={ids} to={{ other: "new" }} version="this video" send={send} /></div>
+    <div className="row wrap"><Act variant="default" size="lg" disabled={off} onClick={() => start(false)}><Sparkle aria-hidden />{planned && !wish.trim() ? "Make it from the plan" : !wish.trim() && ids.length ? "Make it like the reel" : wish.trim() ? "Edit it for me" : "Surprise me"}</Act><Act size="lg" variant="secondary" disabled={off} onClick={() => start(true)}><Scissors aria-hidden />Start by hand</Act></div>
     <p className="dim small">Claude's edit opens in the editor, and is rendered only when you say so. Small still frames, dates and rough locations are sent to Claude. The videos stay on this Mac.</p>
+    <div className="suggest"><h3>Rather see it first?</h3><p className="dim small">Recipes are ready-made openings, endings and whole videos. You see each one with your own pictures before you choose, and Claude is not needed.</p><Act asChild className="mt-2" variant="secondary"><a href={`#/${p.slug}/ideas`}><SquaresFour aria-hidden />Look through ideas</a></Act></div>
     <div className="suggest"><h3>Not sure what to make?</h3><p className="dim small">Claude can look through the whole trip and add a few videos worth making. The ones you have stay as they are.</p><Act className="mt-2" variant="secondary" disabled={off} onClick={() => { several.current = true; send("/direct", { brief: wish, build: false }); }}>Suggest some videos</Act></div>
   </section>;
 }

@@ -1,11 +1,14 @@
-import { ArrowClockwise, ArrowCounterClockwise, ArrowLeft, ArrowsLeftRight, CaretLeft, CaretRight, CopySimple, Keyboard, Minus, Palette, Plus, Scissors, Sparkle, StackPlus, StackMinus, TextT, Trash } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, ArrowLeft, ArrowsLeftRight, CaretLeft, CaretRight, CopySimple, Keyboard, Minus, Palette, Plus, Scissors, Sparkle, SquaresFour, StackPlus, StackMinus, TextT, Trash } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { View } from "../../server/projects.ts";
 import { EFFECTS, ENTRANCES, EXITS, LOOKS, PLACES, TRANSITIONS, type Effect, type Entrance, type Exit, type TextKind, type Transition } from "../core/catalogue.ts";
 import { MIN_SHOT, clipsOf, framing, freeTrack, layout, lengthOf, lookToGrade, pickFlashes, pictureSize, slowestFor } from "../core/plan.ts";
 import { SOUNDS, type SoundKind } from "../core/sounds.ts";
 import { queue } from "../core/voices.ts";
-import { SPOT, loops } from "../core/dive.ts";
+import { DIVE, SPOT, loops, type Spot } from "../core/dive.ts";
+import { showing } from "../core/settings.ts";
+import type { Parts, Recipe } from "../core/recipes.ts";
+import { wall, type Change } from "../core/wall.ts";
 import { SIZES, STYLES, type Aspect, type Clip, type ClipGrade, type Layer, type Look, type Shot, type Sound, type Sticker, type Text, type Video } from "../core/types.ts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut } from "@/components/ui/context-menu";
@@ -30,6 +33,9 @@ import { Track, type Row } from "./Track.tsx";
 import { STICKERS, kindInfo, type StickerKind } from "../core/catalogue.ts";
 import { STICKER_NAMES, StickerLane, StickerPanel, type StickerRow } from "./StickerTools.tsx";
 import { VoicePanel } from "./VoicePanel.tsx";
+import { WallLane, WallPanel } from "./WallTools.tsx";
+import { KeepRecipe, useMyRecipes } from "./MyRecipes.tsx";
+import { RecipeDialog, type Where } from "./Recipes.tsx";
 
 type Send = (url: string, body?: unknown) => Promise<boolean>;
 export type AddClip = { current: ((id: string, top: boolean) => void) | null };
@@ -113,8 +119,15 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   const step = (patch: Partial<Shot>) => { remember(); change(patch); };
   const film = (patch: Partial<Edit>) => put({ ...v, ...patch });
   const [idle, setIdle] = useState(false); // nothing is selected
-  const clear = () => { setIdle(true); setStick(0); setWord(0); setOver(0); setNoise(0); if (panel === "text") setPanel("shot"); };
-  const select = (kind: "shot" | "text" | "layer" | "sound" | "sticker", key: number) => { setIdle(false); setStick(kind === "sticker" ? key : 0); setNoise(kind === "sound" ? key : 0); if (kind === "shot") setPicked(key); setWord(kind === "text" ? key : 0); setOver(kind === "layer" ? key : 0); setPanel(kind === "text" ? "text" : "shot"); };
+  const [card, setCard] = useState(-1), kept = useMyRecipes(onError), [shelf, setShelf] = useState(false); // the selected card of an open wall
+  const [wide0, tall0] = pictureSize(v), open = !!shot.wall && !shot.run && !idle && !word && !over && !noise && !stick, wallCards = useMemo(() => (open ? wall(shot.wall!.length, shot.seconds, wide0 / tall0, shot) : []), [open, shot, wide0, tall0]);
+  const changeCard = (id: number, patch: Change | null) => {
+    const { [id]: was, ...rest } = shot.wallOwn ?? {}, next = patch && Object.fromEntries(Object.entries({ ...was, ...patch }).filter(([, x]) => x !== undefined)) as Change;
+    const all = next && Object.keys(next).length ? { ...rest, [id]: next } : rest; change({ wallOwn: Object.keys(all).length ? all : undefined }); if (patch?.off) setCard(-1); };
+  /** Selects a card and, if it is not on screen, goes to a moment when it is. */
+  const pickCard = (id: number) => { setCard(id); const c = wallCards.find((x) => x.id === id), from = places[at].start; if (c && (h.t < from + c.look.at || h.t > from + shot.seconds * 0.9)) h.set(from + Math.min(shot.seconds * 0.9, c.look.at + 0.35), false); };
+  const clear = () => { setIdle(true); setCard(-1); setStick(0); setWord(0); setOver(0); setNoise(0); if (panel === "text") setPanel("shot"); };
+  const select = (kind: "shot" | "text" | "layer" | "sound" | "sticker", key: number) => { setIdle(false); setCard(-1); setStick(kind === "sticker" ? key : 0); setNoise(kind === "sound" ? key : 0); if (kind === "shot") setPicked(key); setWord(kind === "text" ? key : 0); setOver(kind === "layer" ? key : 0); setPanel(kind === "text" ? "text" : "shot"); };
   const pick = (i: number) => { const s = v.shots[i]; if (!s) return; select("shot", s.key); if (h.t < places[i].start || h.t >= places[i].start + s.seconds) h.set(places[i].start + (places[i].overlap || 0) + 0.001, false); };
   const layer = v.layers.find((l) => l.key === over);
   const relayer = (patch: Partial<Layer>, key = over) => put({ ...v, layers: v.layers.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
@@ -174,6 +187,15 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
       layers.push({ key: ++keyed, clip: x.clip, start, seconds: fits ? seconds : frame(c.seconds - 0.1), speed: 1, focusX: 0.5, focusY: 0.5, zoom: 1, sound: 0, at: from, track, ...spot, opacity: 1, enter: "flash", leave: "squeeze", come: Math.min(0.13, seconds / 2), go: Math.min(1.2, seconds / 2) }); });
     remember(); put({ ...v, layers }); if (layers.length > v.layers.length) select("layer", layers[v.layers.length].key);
   };
+  /** Adds a recipe, already filled with words and pictures. */
+  const addRecipe = (_r: Recipe, made: Parts, where: Where) => {
+    if (v.shots.length + made.shots.length > 150 || v.layers.length + made.layers.length > 40 || v.texts.length + made.texts.length > 40) return onError("This video is too full for that recipe. Remove some layers or texts first.");
+    const index = where === "start" ? 0 : where === "end" ? v.shots.length : at + 1, keep = <T extends object>(all: T[]) => all.map((x) => ({ ...x, key: ++keyed })), rows = keep(made.shots); if (!index) rows[0] = { ...rows[0], transition: "cut", spot: undefined };
+    const base = withShots(v, v.shots.toSpliced(index, 0, ...rows)), from = layout(base.shots)[index].start, layers = [...base.layers];
+    for (const l of keep(made.layers)) { const when = frame(from + l.at), track = freeTrack(layers, when, l.seconds, l.track); if (track >= 0) layers.push({ ...l, at: when, track }); }
+    remember(); put({ ...base, layers, texts: [...base.texts, ...keep(made.texts).map((t) => ({ ...t, start: frame(from + t.start) }))], sounds: [...base.sounds, ...keep(made.sounds).map((s) => ({ ...s, at: from + s.at }))], stickers: [...base.stickers, ...keep(made.stickers ?? []).map((s) => ({ ...s, at: frame(from + s.at) }))], ...(made.grades && { grades: { ...made.grades, ...base.grades } }) });
+    setShelf(false); select("shot", rows[0].key); h.set(from + 0.01, false);
+  };
   const under = () => { const i = Math.max(0, places.findLastIndex((x) => x.start <= h.t)); return { s: v.shots[i], x: places[i] }; };
   const addPerson = () => { const { s, x } = under(), { run: _r, ...plain } = s; addLayer({ ...plain, sound: 0 }, x.start, 7, { ...PLACES.full, opacity: 1, enter: "cut", leave: "cut", person: true }); };
   const addSound = (kind: SoundKind, from?: SoundRow) => { remember(); const s: SoundRow = { ...(from ?? { kind, seconds: SOUNDS[kind].seconds, volume: 0.6, every: 1 / 15 }), at: from ? frame(Math.min(total - 0.1, from.at + from.seconds)) : here(), key: ++keyed }; put({ ...v, sounds: [...v.sounds, s] }); select("sound", s.key); effects.current.stop(); effects.current.start(s); };
@@ -195,7 +217,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
     const i = Math.max(0, places.findLastIndex((x) => x.start <= h.t)), s = v.shots[i], first = frame(h.t - places[i].start);
     if (first < MIN_SHOT || s.seconds - first < MIN_SHOT) return;
     remember();
-    const second = { ...s, key: ++keyed, start: clips.get(s.clip)?.kind === "photo" || s.run ? s.start : s.start + first * s.speed, wall: undefined, ...rest(s, first), seconds: frame(s.seconds - first), transition: "cut" as const, caption: "" };
+    const second = { ...s, key: ++keyed, start: clips.get(s.clip)?.kind === "photo" || s.run ? s.start : s.start + first * s.speed, wall: undefined, wallSet: undefined, wallOwn: undefined, ...rest(s, first), seconds: frame(s.seconds - first), transition: "cut" as const, caption: "" };
     put(withShots(v, v.shots.toSpliced(i, 1, { ...s, seconds: first }, second))); select("shot", second.key);
   };
   const toggle = () => { if (!h.playing && h.t >= lengthOf(v.shots) - 0.1) h.set(0, true); else h.set(h.t, !h.playing); };
@@ -224,12 +246,12 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
       else if (e.key.toLowerCase() === "s") split();
       else if (e.key.toLowerCase() === "c") compare(comparing === "off" ? "side" : "off");
       else if (e.key.toLowerCase() === "t") { setWord(0); setOver(0); setPanel("text"); }
-      else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); if (stick) dropSticker(); else if (noise) dropSound(); else if (word) dropText(); else if (over) dropLayer(); else if (!idle) remove(); }
+      else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); if (card > 0) { remember(); changeCard(card, { off: true }); } else if (card === 0) return; else if (stick) dropSticker(); else if (noise) dropSound(); else if (word) dropText(); else if (over) dropLayer(); else if (!idle) remove(); }
       else if (e.key === "+" || e.key === "=") zoomView(view.z * 1.25);
       else if (e.key === "-") zoomView(view.z / 1.25);
       else if (e.key === "0") setView({ z: 1, x: 0, y: 0 });
       else if (e.key.toLowerCase() === "m") setMuted(!muted);
-      else if (e.key === "Escape") clear();
+      else if (e.key === "Escape") { if (card >= 0) setCard(-1); else clear(); }
       else if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); h.set(Math.max(0, Math.min(lengthOf(v.shots) - 1 / 30, h.t + ((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 30 : 1)) / 30)), false); }
     };
     addEventListener("keydown", key);
@@ -253,12 +275,13 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
   // The selected layer or shot is what the colour tools change. A flash sequence has many clips, so it only follows the whole video.
   const toned = layer ?? shot, tonedClip = toned.run ? undefined : clips.get(toned.clip), all = clipsOf(plain), base = p.tripLook ?? lookToGrade(v.look), mine = tonedClip ? v.grades?.[tonedClip.id] ?? null : null, whole = tone === "whole" || !tonedClip;
   const alone = comparing !== "off" && !whole;
-  const still: Hands = { texts: v.texts, text: 0, onText: () => {}, onPlaceText: () => {}, layers: v.layers, layer: 0, onLayer: () => {}, onChangeLayer: () => {}, stickers: v.stickers, sticker: 0, onSticker: () => {}, onPlaceSticker: () => {}, onTurnText: () => {}, onTurnSticker: () => {}, shot: -1, onShot: () => {}, onChangeShot: () => {}, onGrab: () => {} };
+  const still: Hands = { texts: v.texts, text: 0, onText: () => {}, onPlaceText: () => {}, layers: v.layers, layer: 0, onLayer: () => {}, onChangeLayer: () => {}, stickers: v.stickers, sticker: 0, onSticker: () => {}, onPlaceSticker: () => {}, onTurnText: () => {}, onTurnSticker: () => {}, shot: -1, onShot: () => {}, onChangeShot: () => {}, card: -1, onCard: () => {}, onChangeCard: () => {}, onGrab: () => {} };
   const shows = { p, v: plain, head: h, ready, muted, effects: effects.current, hands: still };
   const changed = p.stale.includes(v.id) || !saved, built = p.built[v.id], finished = p.finished.some((m) => m.of === `film:${v.id}`);
 
   return (
     <div className="editor">
+      <RecipeDialog p={p} mine={kept} open={shelf} video={plain} onOpen={setShelf} onUse={addRecipe} />
       <div className="viewer">
         <div className="titlebar"><Act asChild size="sm"><a href={`#/${p.slug}`}><ArrowLeft aria-hidden />Videos</a></Act><strong>{v.title || "Untitled"}</strong><span className="dim small" role="status">{done < needed.size ? `Preparing clips, ${done} of ${needed.size}` : saved ? "All changes saved" : "Saving…"}</span>
           <CompareControl value={comparing} onChange={compare} />
@@ -268,12 +291,13 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
           {comparing !== "off" && <Follow head={h} from={layer ? layer.at : places[at].start} seconds={toned.seconds} onLeave={() => { const s = v.shots[Math.max(0, places.findLastIndex((x) => x.start <= h.t))]; setNoise(0); setWord(0); setOver(0); setPicked(s.key); }} />}
           {!alone && <>{comparing === "side" && <div className="half" inert><Preview from={shared} {...shows}><Label>Original</Label></Preview></div>}
           <div className="half"><Preview share={shared} stage={frame0} {...shows} hands={{ texts: v.texts, text: word, onText: pickText, onPlaceText: (key, x, y) => retext({ x, y }, key), layers: v.layers, layer: over, onLayer: pickLayer, onChangeLayer: (key, patch) => relayer(patch, key), stickers: v.stickers, sticker: stick, onSticker: pickSticker, onPlaceSticker: (key, x, y) => restick({ x, y }, key), onTurnText: (key, tilt) => retext({ tilt: tilt || undefined }, key), onTurnSticker: (key, tilt) => restick({ tilt }, key),
-          shot: idle ? -1 : at, onShot: (i) => { if (stick || word || over || noise) clear(); else if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), onGrab: remember }} >
+          shot: idle ? -1 : at, onShot: (i) => { if (stick || word || over || noise) clear(); else if (v.shots[i]) select("shot", v.shots[i].key); }, onChangeShot: (i, patch) => change(patch, v.shots[i].key), card, onCard: pickCard, onChangeCard: changeCard, onGrab: remember }} >
             {comparing === "slider" && <><div className="before" inert style={{ clipPath: `inset(0 ${100 - wipe * 100}% 0 0)` }}><Preview from={shared} {...shows} /></div><Wipe at={wipe} stage={frame0} onChange={setWipe} /></>}{comparing === "side" && <Label>Your colours</Label>}</Preview></div></>}</div></div>
         <Track v={v} p={p} zoom0={spot.zoom} onZoom={(zoom) => noteSpot(p.slug, video.id, { zoom })} clips={clips} places={places} head={h} onClear={clear} picked={idle || word || over || noise || stick ? 0 : shot.key} over={over} ready={ready} muted={muted} onMute={() => setMuted(!muted)} onPick={pick} onLayer={pickLayer} onLayerChange={(key, patch) => relayer(patch, key)} onDropClip={dropClip} onMusic={() => setPanel("film")}
           menu={<><ContextMenuItem onSelect={split}><Scissors />Split at the playhead<ContextMenuShortcut>S</ContextMenuShortcut></ContextMenuItem><ContextMenuItem onSelect={twin}><CopySimple />Duplicate<ContextMenuShortcut>⌘D</ContextMenuShortcut></ContextMenuItem>
             {layer ? <ContextMenuItem onSelect={lower}><StackMinus />Put in main row</ContextMenuItem> : <ContextMenuItem onSelect={lift} disabled={v.shots.length < 2}><StackPlus />Put on top</ContextMenuItem>}
             <ContextMenuItem onSelect={() => toColour()}><Palette />Colour</ContextMenuItem><ContextMenuSeparator /><ContextMenuItem variant="destructive" onSelect={layer ? dropLayer : remove} disabled={!layer && v.shots.length < 2}><Trash />Remove<ContextMenuShortcut>Delete</ContextMenuShortcut></ContextMenuItem></>}
+          opened={open ? (pps) => <WallLane p={p} s={shot} cards={wallCards} from={places[at].start} card={card} pps={pps} onCard={pickCard} onCardChange={changeCard} onGrab={remember} /> : null}
           noises={v.sounds.length ? (pps, total, spots) => <SoundLane sounds={v.sounds} picked={noise} pps={pps} total={total} spots={spots} head={h} onPick={pickSound} onGrab={remember} onChange={(key, patch) => resound(patch, key)} /> : null}
           stuck={v.stickers.length ? (pps, total, spots) => <StickerLane stickers={v.stickers} picked={stick} pps={pps} total={total} spots={spots} head={h} onPick={pickSticker} onGrab={remember} onChange={(key, patch) => restick(patch, key)} /> : null}
           lane={(pps, total, spots) => <TextLane texts={v.texts} picked={word} pps={pps} total={total} spots={spots} head={h} onPick={pickText} onGrab={remember} onChange={(key, patch) => retext(patch, key)} />} onMove={move}
@@ -282,8 +306,9 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             <Act label="Redo" keys="⇧⌘Z" onClick={redo} disabled={!history.future.length}><ArrowClockwise /></Act>
             <Act className="worded" onClick={split} aria-label="Split" tip="Cut the shot or selected layer in two at the playhead" keys="S"><Scissors aria-hidden /><span>Split</span></Act>
             <Act className="worded" onClick={() => { setWord(0); setOver(0); setPanel("text"); }} aria-label="Text" tip="Add words to the picture" keys="T"><TextT aria-hidden /><span>Text</span></Act>
-            <Popover open={adding} onOpenChange={setAdding}><PopoverTrigger asChild><Act className="worded" aria-label="Add effects" tip="Flash sequences, strips, cut-out people and sounds"><Sparkle aria-hidden /><span>Effects</span></Act></PopoverTrigger>
-              <PopoverContent align="start" className="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[440px] max-w-[92vw] gap-0 overflow-auto p-2" onClick={(e) => { if ((e.target as HTMLElement).closest("button")) setAdding(false); }}><PopoverTitle className="px-2.5 pt-1 pb-1.5">Add at the playhead</PopoverTitle>
+            <Act className="worded always" onClick={() => { h.set(h.t, false); setShelf(true); }} aria-label="Recipes" tip="Ready-made openings, endings and whole videos, shown with your pictures"><SquaresFour aria-hidden /><span>Recipes</span></Act>
+            <Popover open={adding} onOpenChange={setAdding}><PopoverTrigger asChild><Act className="worded" aria-label="Add effects" tip="Single pieces: a wall, strips, stickers, sounds"><Sparkle aria-hidden /><span>Effects</span></Act></PopoverTrigger>
+              <PopoverContent align="start" collisionPadding={12} className="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[440px] max-w-[92vw] gap-0 overflow-auto p-2" onClick={(e) => { if ((e.target as HTMLElement).closest("button")) setAdding(false); }}><PopoverTitle className="px-2.5 pt-1 pb-1.5">Add one piece at the playhead</PopoverTitle>
                 <Option title="Flash sequence" text="Your best moments, six a second, as one shot" onClick={() => insert(runOf(3))} />
                 <Option title="Wall of pictures" text="Your best moments float over this shot, then the film flies into one" disabled={!!under().s.run} onClick={() => { const { s } = under(); remember(); change({ wall: flash(36) }, (s as Row).key); select("shot", (s as Row).key); }} />
                 <Option title="Opening slit" text="A thin band that opens, with flashes inside" onClick={addSlit} />
@@ -311,21 +336,21 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             {!shot.run && clip.kind === "video" && room - shot.seconds * shot.speed > 0.05 && <Amount label="Part of the clip" hint="Slides through the clip without changing the length" value={shot.start} min={0} max={Math.max(0.01, room - shot.seconds * shot.speed)} show={`from ${shot.start.toFixed(1)} s`} onStart={remember} onChange={(start) => { change({ start }); h.set(places[at].start + places[at].overlap + 0.001, false); }} />}
             <Amount label="Length" hint="How long this shot is on screen" value={shot.seconds} min={MIN_SHOT} max={Math.max(MIN_SHOT + 0.1, longest)} show={`${shot.seconds.toFixed(1)} s`} onStart={remember} onChange={(x) => change({ seconds: Math.min(frame(x), Math.floor(longest * 30) / 30) })} />
             {shot.run && <FlashPanel key={shot.key} p={p} s={shot} music={v.music} onGrab={remember} onChange={(x) => change(x)} />}
-            {shot.wall && <><FlashPanel key={`wall${shot.key}`} p={p} s={{ run: shot.wall, seconds: shot.seconds }} wall music="" onGrab={remember} onChange={(x) => x.run && change({ wall: x.run })} /><Act size="sm" className="-ml-2.5" onClick={() => step({ wall: undefined })}><Trash aria-hidden />Remove the wall</Act></>}
+            {open && <WallPanel key={`wall${shot.key}`} p={p} s={shot} cards={wallCards} card={card} onCard={(id) => (id < 0 ? setCard(-1) : pickCard(id))} onCardChange={changeCard} onGrab={remember} onChange={(x) => change(x)} />}
             <h3>Picture</h3>
             {choose("Framing", shot.fit, [["fill", "Fill the screen"], ["blur", "Whole picture, blurred edges"]], (fit) => step({ fit }))}
             <Zoomed s={shot} clip={clip} box={[w, hh]} fit={shot.fit} still={!!shot.run} onGrab={remember} onChange={(x) => change(x)} />
             {choose("Movement", shot.move, [["none", "None"], ["push", "Slowly closer"], ["pull", "Slowly wider"]], (x) => step({ move: x }))}
             {at > 0 ? choose("Starts with", shot.transition as string, named(TRANSITIONS), (x) => step({ transition: x as Transition, spot: x === "dive" ? shot.spot ?? SPOT : undefined }))
               : v.shots.length > 3 && choose("At the end", shot.transition as string, [["cut", "The film stops"], ["dive", "Dives back in here"]], (x) => step({ transition: x as Transition, spot: x === "dive" ? shot.spot ?? SPOT : undefined }))}
-            {shot.transition === "dive" && ([["Small picture across", "x", 0, 1], ["Small picture down", "y", 0, 1], ["Small picture size", "size", 0.05, 0.5]] as const).map(([label, key, min, max]) => { const o = shot.spot ?? SPOT;
-              return <Slider key={key} label={label} hint="Where this picture waits inside the one before it" min={min} max={max} value={o[key]} show={`${Math.round(o[key] * 100)}%`} onStart={remember} onChange={(n) => change({ spot: { ...o, [key]: n } })} />; })}
+            {shot.transition === "dive" && Object.entries(DIVE).map(([k, f]) => { const o = shot.spot ?? SPOT, x = o[k as keyof Spot];
+              return <Slider key={k} label={f.name} hint={f.hint} min={f.min} max={f.max} value={x} show={showing(f, x)} onStart={remember} onChange={(n) => change({ spot: { ...o, [k]: n } })} />; })}
             {choose("Effect", shot.effect as string, named(EFFECTS), (x) => step({ effect: x as Effect }))}
             {!shot.run && clip.kind === "video" && choose("Speed", String(shot.speed), [["0.25", "Quarter speed"], ["0.5", "Half speed"], ["1", "Normal"], ["1.5", "1.5 times"], ["2", "Double"], ["4", "4 times"]].filter(([x]) => Number(x) >= slowestFor(clip)).concat([0.25, 0.5, 1, 1.5, 2, 4].includes(shot.speed) ? [] : [[String(shot.speed), `${shot.speed} times`]]) as [string, string][],
               (x) => { const speed = Number(x); step({ speed, sound: speed === 1 ? shot.sound : 0, seconds: Math.max(MIN_SHOT, Math.min(shot.seconds, Math.floor(((room - shot.start) / speed) * 30) / 30)) }); })}
             {!shot.run && <h3>Sound</h3>}
             {shot.run ? null : !clip.audio ? <p className="dim small">This clip has no sound.</p> : shot.speed !== 1 ? <p className="dim small">Sound is off when the speed is changed.</p> : slider("Volume", "How loud this clip is", "sound", 0)}
-            <div className="acts"><Act onClick={toColour} tip="Change this shot's colours"><Palette aria-hidden />Colour</Act><Act onClick={lift} disabled={v.shots.length < 2} tip="Take this shot out of the main row and show it on top of the film"><StackPlus aria-hidden />Put on top</Act><Act onClick={twin} tip="Make a copy" keys="⌘D"><CopySimple aria-hidden />Duplicate</Act><Act onClick={remove} disabled={v.shots.length < 2} tip="Remove from this video. The clip stays in your footage." keys="Delete"><Trash aria-hidden />Remove</Act></div>
+            <div className="acts"><Act onClick={toColour} tip="Change this shot's colours"><Palette aria-hidden />Colour</Act><Act onClick={lift} disabled={v.shots.length < 2} tip="Take this shot out of the main row and show it on top of the film"><StackPlus aria-hidden />Put on top</Act><KeepRecipe v={plain} at={at} mine={kept} /><Act onClick={twin} tip="Make a copy" keys="⌘D"><CopySimple aria-hidden />Duplicate</Act><Act onClick={remove} disabled={v.shots.length < 2} tip="Remove from this video. The clip stays in your footage." keys="Delete"><Trash aria-hidden />Remove</Act></div>
           </>}
           {panel === "text" && <TextPanel t={text} total={lengthOf(v.shots)} onAdd={(k) => addText(k)} onGrab={remember} onChange={(patch) => retext(patch)} onCopy={() => text && addText(text.kind, text)} onRemove={dropText}
             amount={(label, hint, value, min, max, show, on) => <Amount label={label} hint={hint} value={value} min={min} max={max} show={show} onStart={remember} onChange={on} />} />}
@@ -359,6 +384,7 @@ export function Editor({ p, video, send, adder, onError }: { p: View; video: Vid
             {v.aspect !== "16:9" && choose("Picture", v.bars ? "wide" : "full", [["full", "Fills the frame"], ["wide", "Widescreen, black bars"]], (x) => { remember(); film({ bars: x === "wide" || undefined }); })}
             {choose("Title at the start", v.untitled ? "off" : "on", [["on", "Shown"], ["off", "Left out"]], (x) => { remember(); film({ untitled: x === "off" || undefined }); })}
             {choose("Music", v.music, [["", "None, natural sound"], ...p.songs.map((s) => [s.file, nameOf(s.file)] as [string, string])], (music) => { remember(); film({ music, musicStart: 0 }); })}
+            {(() => { const song = p.songs.find((s) => s.file === v.music); return song && song.seconds > 6 && <Slider label="Song starts from" hint="Skips the beginning of the song" min={0} max={song.seconds - 5} step={0.1} value={v.musicStart} show={`${v.musicStart.toFixed(1)} s`} onStart={remember} onChange={(musicStart) => film({ musicStart })} />; })()}
             {!p.songs.length && <p className="dim small">Add a song to your footage to use it here.</p>}
           </>}
         </TabsContent></Tabs>
