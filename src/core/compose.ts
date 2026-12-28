@@ -1,4 +1,4 @@
-import { dive, diving, growth } from "./dive.ts";
+import { dive, diving, growth, hop, hops } from "./dive.ts";
 import { FADE, fades, layout, lengthOf, pictureSize } from "./plan.ts";
 import { OVERLAY_CSS, WIDE, arriving, entering, leaving, settles, drawEffect, drawText, esc } from "./overlay.ts";
 import { photoFile } from "./catalogue.ts";
@@ -77,8 +77,8 @@ export function compose(v: Video, sound: Tails[], over: Tails[] = [], frozen: bo
   // Dives: every picture on screen grows together, around the one it is heading for.
   v.shots.forEach((_s, i) => {
     if (!diving(v.shots, i)) return;
-    const p = places[i], r = growth(v.shots, i), from = dive(v.shots, i, 0), to = dive(v.shots, i, 1), pose = (o: (typeof from)[number]) => JSON.stringify({ x: +(o.x * pw).toFixed(3), y: +(o.y * ph).toFixed(3), scale: +o.s.toFixed(6) });
-    from.forEach((o, d) => { const sel = `"#shot${o.i + 1}-frame"`; tl.push(`tl.set(${sel},{visibility:"visible",zIndex:${i + 1 + d}},${p.start.toFixed(4)});`, `tl.fromTo(${sel},${pose(o)},{...${pose(to[d])},duration:${p.seconds.toFixed(4)},ease:${r > 1 ? `(k)=>(Math.pow(${r.toFixed(6)},k)-1)/${(r - 1).toFixed(6)}` : '"none"'},immediateRender:false},${p.start.toFixed(4)});`); });
+    const p = places[i], r = growth(v.shots, i), n = hops(v.shots, i), k = n ? `(${hop})(k,${n})` : "k", from = dive(v.shots, i, 0), to = dive(v.shots, i, 1), pose = (o: (typeof from)[number]) => JSON.stringify({ x: +(o.x * pw).toFixed(3), y: +(o.y * ph).toFixed(3), scale: +o.s.toFixed(6) });
+    from.forEach((o, d) => { const sel = `"#shot${o.i + 1}-frame"`; tl.push(`tl.set(${sel},{visibility:"visible",zIndex:${i + 1 + d}},${p.start.toFixed(4)});`, `tl.fromTo(${sel},${pose(o)},{...${pose(to[d])},duration:${p.seconds.toFixed(4)},ease:${r > 1 ? `(k)=>(Math.pow(${r.toFixed(6)},${k})-1)/${(r - 1).toFixed(6)}` : '"none"'},immediateRender:false},${p.start.toFixed(4)});`); });
   });
 
   v.layers.forEach((l, i) => {

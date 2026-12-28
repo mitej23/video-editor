@@ -21,6 +21,14 @@ export function measuredIn(study: string): Measured | undefined {
   return seconds > 0 ? { seconds, cuts } : undefined;
 }
 
+/** Says when a video moves in jumps, which still frames cannot show. `changes` is how much each frame differs from the one before. */
+export function movementOf(changes: number[], fps: number): string {
+  const at = changes.flatMap((x, i) => (x >= 0.5 ? [i] : [])), gaps = at.slice(1).map((x, i) => (x - at[i]) / fps), held = gaps.filter((g) => g >= 0.09 && g <= 0.25);
+  if (held.length < 12 || held.length < gaps.length * 0.7) return "";
+  const each = held.reduce((a, b) => a + b, 0) / held.length;
+  return `Movement: the picture stands still between changes, and changes about ${(1 / each).toFixed(1)} times a second. If neighbouring frames show the same picture a little closer or further, one movement is made in jumps; if they show different pictures, it is a flash sequence`;
+}
+
 const COLS = 6, ROWS = 4, MOST = 96;
 /** Turns a reference into pictures Claude can read, with what can be measured: when the picture changes, and when sounds start. */
 export async function study(folder: string, work: string, c: Clip, signal?: AbortSignal): Promise<string> {
@@ -38,6 +46,7 @@ export async function study(folder: string, work: string, c: Clip, signal?: Abor
     out.push(`refs/${name(i + 1)}: frames from ${from.toFixed(1)} s, one every ${gap.toFixed(2)} s, ${COLS} to a row, left to right then down. Each frame has its time in seconds printed in its top left corner; use those times rather than counting`);
   }
   const seen = await measure(["-i", src, "-an", "-vf", "scale=320:-2,select='gt(scene,0.12)',showinfo"], signal), cuts = [...seen.matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]));
+  const moved = await measure(["-i", src, "-an", "-vf", "scale=360:-2,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-t", "40"], signal), jumps = movementOf([...moved.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1])), Number(/([\d.]+) fps/.exec(moved)?.[1]) || 30);
   const heard = c.audio ? await measure(["-i", src, "-vn", "-af", "silencedetect=noise=-38dB:d=0.12"], signal) : "", starts = [...heard.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]).toFixed(2));
-  return `Video, ${c.seconds.toFixed(2)} s, ${c.width}x${c.height}.\n${out.join("\n")}\nMeasured picture changes at: ${cuts.slice(0, 160).map((t) => t.toFixed(2)).join(", ") || "none"}\nSound starts after a silence at: ${starts.slice(0, 40).join(", ") || "not measured"}`;
+  return `Video, ${c.seconds.toFixed(2)} s, ${c.width}x${c.height}.\n${out.join("\n")}\nMeasured picture changes at: ${cuts.slice(0, 160).map((t) => t.toFixed(2)).join(", ") || "none"}${jumps && `\n${jumps}`}\nSound starts after a silence at: ${starts.slice(0, 40).join(", ") || "not measured"}`;
 }

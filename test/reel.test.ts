@@ -78,6 +78,15 @@ test("a dive zooms into the next picture without a jump, and a loop ends where i
   const plain = [{ transition: "cut" as const }, { transition: "dive" as const }, { transition: "cut" as const }];
   assert.deepEqual([0, 1, 2].map((i) => diving(plain, i)), [true, true, false]); assert.deepEqual(dive(plain, 1, 0.5), [{ i: 1, x: 0, y: 0, s: 1 }]);
 });
+test("a zoom in jumps stands still between them, rests on each whole picture, and the film moves as the preview does", async () => {
+  const { dive, growth, hops } = await import("../src/core/dive.ts"), { compose } = await import("../src/core/compose.ts");
+  const shots = [[.8, .2], [.2, .3], [.7, .8], [.3, .6]].map(([x, y]) => ({ transition: "dive" as const, spot: { x, y, size: .13, jumps: 8 }, seconds: 2.25 })), sizes = Array.from({ length: 68 }, (_, f) => dive(shots, 0, f / 67.5)[0].s);
+  assert.equal(hops(shots, 0), 18); assert.equal(new Set(sizes).size, 18); assert.equal(sizes[3], 1); assert.ok(Math.abs(sizes[67] - 1 / .13) < 1e-9);
+  const steps = [...new Set(sizes)]; for (let i = 2; i < steps.length; i++) assert.ok(Math.abs(steps[i] / steps[i - 1] - steps[1]) < 1e-9);
+  const v = film({ aspect: "1:1", untitled: true, shots: shots.map((s) => ({ ...s, clip: "a", start: 0 })) }), html = compose(v, []), src = /ease:(\(k\)=>.+?),immediateRender/.exec(html)![1].replace(/\}$/, ""), ease = new Function(`return ${src}`)() as (k: number) => number, r = growth(shots, 0);
+  for (let f = 0; f < 68; f++) assert.ok(Math.abs(1 + ease(f / 67.5) * (r - 1) - sizes[f]) < 1e-3, `frame ${f}`);
+  assert.equal(v.shots[1].spot!.jumps, 8); assert.ok(!("jumps" in film({ shots: shots.map((s) => ({ ...s, clip: "a", start: 0, spot: { x: .5, y: .5, size: .2, jumps: 0 } })) }).shots[1].spot!));
+});
 test("a wall of pictures ends with its first picture filling the screen, and nothing covers it before", async () => {
   const { camera, cameraEase, drawWall, reach, seen, wall } = await import("../src/core/wall.ts");
   for (const ratio of [16 / 9, 1, 9 / 16]) {
@@ -133,4 +142,9 @@ test("the library: every recipe can be read, filled and shown, and holds nobody'
     assert.doesNotMatch(JSON.stringify(named(r, "Lisbon")), /\{trip\}/i);
     const first = wordsOf(r)[0]; if (first) assert.equal(wordsOf(withWords(r, { [first.key]: "Lisbon" }))[0].value, "Lisbon");
   }
+});
+test("a reference that moves in jumps is noticed, and a smooth or a calm one is not", async () => {
+  const { movementOf } = await import("../server/refs.ts"), row = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => f(i));
+  assert.match(movementOf(row(300, (i) => (Math.floor(i / 3.6) !== Math.floor((i - 1) / 3.6) ? 20 : 0.1)), 30), /about 8\.[23] times/);
+  for (const x of [row(300, () => 4), row(300, (i) => (i % 90 ? 0.1 : 40)), row(300, (i) => (i % 2 ? 9 : 0))]) assert.equal(movementOf(x, 30), "");
 });

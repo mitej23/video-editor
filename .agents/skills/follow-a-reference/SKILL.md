@@ -37,6 +37,7 @@ When the reference looks like a scrapbook (cut-out objects, paper, handwriting):
 When pictures sit inside pictures and the film zooms without ever stopping (each picture already holds the next one, small):
 - Every shot has transition "dive", all the same length, about 2.2 s. Make the first shot a dive too when the reference ends on its first picture: the film then loops.
 - spot is where this shot waits inside the one BEFORE it. Choose it by looking at that earlier picture: an empty, even part such as sky, sea or dark ground, never over a face or the subject. Size about 0.13. Move it to another corner from picture to picture.
+- Still frames cannot show how the zoom moves. Read "Movement" in the measurements: if the picture stands still between changes, set spot.jumps to that many a second on every shot (8 is usual). Only a movement that changes on every frame is smooth, jumps 0.
 - 10 to 14 pictures, each clear at a tiny size: one subject, strong shape. Neighbours differ in colour. Prefer 4K clips, because the film goes close.
 - Words that stay still run for the whole film, at the left and right edges at half height, size about 0.5. A date or place that belongs to one picture is that shot's caption.
 When many small pictures float over a dark, still scene and the film then rushes into one of them:

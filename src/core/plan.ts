@@ -110,7 +110,7 @@ function tidyShot(raw: Partial<Shot>, clips: Map<string, Clip>): Shot | null {
   const transition = one(TRANSITIONS, raw.transition, (raw as { dissolve?: boolean }).dissolve === true ? "dissolve" : "cut") as Shot["transition"], dives = transition === "dive";
   return {
     clip: clip.id, start, seconds, speed, focusX: num(raw.focusX, 0, 1, 0.5), focusY: num(raw.focusY, 0, 1, 0.5),
-    fit: raw.fit === "blur" ? "blur" : "fill", ...(wall.length > 1 && { wall, ...(wallSet && { wallSet }), ...(wallOwn && { wallOwn }) }), ...(dives && { spot: Object.fromEntries(Object.entries(DIVE).map(([k, f]) => [k, num(raw.spot?.[k as keyof Spot], f.min, f.max, restOf(f, seconds))])) as Spot }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
+    fit: raw.fit === "blur" ? "blur" : "fill", ...(wall.length > 1 && { wall, ...(wallSet && { wallSet }), ...(wallOwn && { wallOwn }) }), ...(dives && { spot: Object.fromEntries(Object.entries(DIVE).map(([k, f]) => [k, num(raw.spot?.[k as keyof Spot], f.min, f.max, restOf(f, seconds))] as const).filter(([k, x]) => k !== "jumps" || x > 0)) as Spot }), move: raw.move === "push" || raw.move === "pull" ? raw.move : "none",
     sound: clip.audio && speed === 1 ? num(raw.sound, 0, 1, 0) : 0, transition, effect: one(EFFECTS, raw.effect, "none"), zoom: num(raw.zoom, 1, 4, 1), caption: text(raw.caption, 70),
   };
 }
